@@ -354,7 +354,10 @@ namespace GraffitiEntertainment.Namer.Editor
         /// <see cref="TextureCurve"/> on the [0,1] diagonal bounds. Curves exceeding
         /// <see cref="NamerEditorConstants.MaxCurveKeys"/> keys are resampled to
         /// MaxCurveKeys uniform-grid keys first (deterministic — AnimationCurve.Evaluate
-        /// is pure); TextureCurve bakes to a 128-texel texture, so more keys buy nothing.
+        /// is pure) with the NamerStylePostFit.BuildKeys linear-tangent discipline
+        /// (segment slopes, never zero tangents) so the resample stays faithful
+        /// between grid points; TextureCurve bakes to a 128-texel texture, so more
+        /// keys buy nothing.
         /// </summary>
         private static TextureCurve BuildTextureCurve(AnimationCurve curve)
         {
@@ -363,11 +366,22 @@ namespace GraffitiEntertainment.Namer.Editor
             {
                 int keyCount = NamerEditorConstants.MaxCurveKeys;
                 float step = 1f / (keyCount - 1);
+                float[] values = new float[keyCount];
+                for (int i = 0; i < keyCount; i++)
+                {
+                    values[i] = curve.Evaluate(i * step);
+                }
+
                 Keyframe[] resampled = new Keyframe[keyCount];
                 for (int i = 0; i < keyCount; i++)
                 {
-                    float time = i * step;
-                    resampled[i] = new Keyframe(time, curve.Evaluate(time));
+                    float inSlope = i > 0
+                        ? (values[i] - values[i - 1]) / step
+                        : (values[1] - values[0]) / step;
+                    float outSlope = i < keyCount - 1
+                        ? (values[i + 1] - values[i]) / step
+                        : inSlope;
+                    resampled[i] = new Keyframe(i * step, values[i], inSlope, outSlope);
                 }
 
                 keys = resampled;

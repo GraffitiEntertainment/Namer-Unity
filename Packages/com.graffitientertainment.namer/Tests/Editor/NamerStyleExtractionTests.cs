@@ -410,7 +410,7 @@ namespace GraffitiEntertainment.Namer.Tests
                 histogram[BinIndex(kGreenRampRed, kGreenRampGreen, kGreenRampBlueFirst + i)] += kGreenRampBinMasses[i];
             }
 
-            NamerStyleAnchor[] anchors = NamerStyleExtractor.BuildAnchors(histogram);
+            NamerStyleAnchor[] anchors = NamerStyleExtractor.BuildAnchors(histogram, null);
             Assert.IsNotNull(anchors);
             int greenAnchors = 0;
             foreach (NamerStyleAnchor anchor in anchors)
@@ -436,6 +436,77 @@ namespace GraffitiEntertainment.Namer.Tests
             Assert.LessOrEqual(Mathf.Max(bottomDistance, topDistance), kEndCoverageTolerance,
                 "the ramp's hue extremes must each stay within " + kEndCoverageTolerance + " of some anchor " +
                 "(bottom distance " + bottomDistance.ToString("F3") + ", top distance " + topDistance.ToString("F3") + ")");
+        }
+
+        [Test]
+        public void BuildAnchors_WithColorSums_AnchorKeepsBinCentroidNotGeometricCenter()
+        {
+            // 05.3 style-fix A (dark-green retention): a bin's representative color
+            // must be the mass-weighted centroid of the texels that landed in it,
+            // not the geometric bin center. A dark linear green like
+            // (0.0069, 0.0447, 0.0091) — sRGB (20, 60, 25) — falls in bin (0,0,0),
+            // whose geometric center is the achromatic gray (0.03125, 0.03125,
+            // 0.03125): the old center-based path read those texels as gray, both
+            // in the anchor color and in the chromatic/achromatic classification.
+            // With color sums the anchor sits exactly at the texel average and the
+            // bin classifies chromatic; without them (raw histogram) the geometric
+            // center stays as the documented fallback.
+            const int BinsPerChannel = 16;
+            const float kTexelMass = 10f;
+            const float kCentroidR = 0.0069f;
+            const float kCentroidG = 0.0447f;
+            const float kCentroidB = 0.0091f;
+            const float kCentroidTolerance = 1e-5f;
+
+            var histogram = new float[BinsPerChannel * BinsPerChannel * BinsPerChannel];
+            var colorSums = new float[histogram.Length * 3];
+            int bin = BinIndex(0, 0, 0);
+            histogram[bin] = kTexelMass;
+            colorSums[bin * 3] = kCentroidR * kTexelMass;
+            colorSums[bin * 3 + 1] = kCentroidG * kTexelMass;
+            colorSums[bin * 3 + 2] = kCentroidB * kTexelMass;
+
+            NamerStyleAnchor[] centroidAnchors = NamerStyleExtractor.BuildAnchors(histogram, colorSums);
+            int centroidPopulated = FirstPopulatedAnchorIndex(centroidAnchors);
+            Assert.GreaterOrEqual(centroidPopulated, 0,
+                "the single populated bin must claim exactly one anchor");
+            Color centroidColor = centroidAnchors[centroidPopulated].LinearColor;
+            Assert.AreEqual(kCentroidR, centroidColor.r, kCentroidTolerance,
+                "anchor red must be the bin's weighted texel centroid");
+            Assert.AreEqual(kCentroidG, centroidColor.g, kCentroidTolerance,
+                "anchor green must be the bin's weighted texel centroid");
+            Assert.AreEqual(kCentroidB, centroidColor.b, kCentroidTolerance,
+                "anchor blue must be the bin's weighted texel centroid");
+            Assert.GreaterOrEqual(centroidAnchors[centroidPopulated].Saturation, kChromaticSaturationFloor,
+                "the centroid is a saturated green and must classify chromatic");
+
+            NamerStyleAnchor[] fallbackAnchors = NamerStyleExtractor.BuildAnchors(histogram, null);
+            int fallbackPopulated = FirstPopulatedAnchorIndex(fallbackAnchors);
+            Assert.GreaterOrEqual(fallbackPopulated, 0,
+                "the sums-less fallback must still claim the populated bin");
+            Color fallbackColor = fallbackAnchors[fallbackPopulated].LinearColor;
+            float geometricChannel = (0f + 0.5f) / BinsPerChannel;
+            Assert.AreEqual(geometricChannel, fallbackColor.r, kCentroidTolerance,
+                "without color sums the geometric bin center is the documented fallback");
+            Assert.AreEqual(geometricChannel, fallbackColor.g, kCentroidTolerance,
+                "without color sums the geometric bin center is the documented fallback");
+            Assert.AreEqual(geometricChannel, fallbackColor.b, kCentroidTolerance,
+                "without color sums the geometric bin center is the documented fallback");
+            Assert.Less(fallbackAnchors[fallbackPopulated].Saturation, kChromaticSaturationFloor,
+                "bin (0,0,0)'s geometric center is gray, so the fallback path classifies achromatic");
+        }
+
+        private static int FirstPopulatedAnchorIndex(NamerStyleAnchor[] anchors)
+        {
+            for (int a = 0; a < anchors.Length; a++)
+            {
+                if (anchors[a].Weight > 0f)
+                {
+                    return a;
+                }
+            }
+
+            return -1;
         }
 
         private static int BinIndex(int rBin, int gBin, int bBin)

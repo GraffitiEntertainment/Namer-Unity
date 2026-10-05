@@ -461,13 +461,15 @@ namespace GraffitiEntertainment.Namer.Editor
 
         /// <summary>
         /// Neutral identity curve for the fitted-post block: the two-key diagonal
-        /// (0,0)→(1,1). Shared by the field initializers and the
-        /// <see cref="ClampToCaps"/> reset paths so a fresh asset and a sanitized
-        /// one agree on what "neutral" means.
+        /// (0,0)→(1,1) with slope-1 tangents so evaluation is exactly linear —
+        /// zero-tangent keys ease and sag below the diagonal between the keys.
+        /// Shared by the field initializers and the <see cref="ClampToCaps"/>
+        /// reset paths so a fresh asset and a sanitized one agree on what
+        /// "neutral" means.
         /// </summary>
         private static AnimationCurve CreateNeutralCurve()
         {
-            return new AnimationCurve(new Keyframe(0f, 0f), new Keyframe(1f, 1f));
+            return new AnimationCurve(new Keyframe(0f, 0f, 0f, 1f), new Keyframe(1f, 1f, 1f, 0f));
         }
 
         /// <summary>

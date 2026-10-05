@@ -137,6 +137,7 @@ namespace GraffitiEntertainment.Namer.Editor
             }
 
             float[] histogram = new float[kHistogramBinCount];
+            float[] colorSums = new float[kHistogramBinCount * 3];
             try
             {
                 int processedReferences = 0;
@@ -170,7 +171,7 @@ namespace GraffitiEntertainment.Namer.Editor
                     }
 
                     bool isSrgb = IsSrgbReference(reference);
-                    AccumulateHistogram(pixels, reference.width, reference.height, isSrgb, weight, histogram);
+                    AccumulateHistogram(pixels, reference.width, reference.height, isSrgb, weight, histogram, colorSums);
                     pixels = null; // T-05-02: drop the per-ref buffer before the next reference.
 
                     processedReferences++;
@@ -197,7 +198,7 @@ namespace GraffitiEntertainment.Namer.Editor
                     }
                 }
 
-                NamerStyleAnchor[] anchors = BuildAnchors(histogram);
+                NamerStyleAnchor[] anchors = BuildAnchors(histogram, colorSums);
                 NamerStyleStats stats = BuildStats(histogram, anchors, processedReferences);
                 return new NamerStyleExtractResult(anchors, stats, profile.ComputeFingerprint());
             }
@@ -233,11 +234,13 @@ namespace GraffitiEntertainment.Namer.Editor
         /// Box-downsamples the source pixels to at most <see cref="kExtractResolutionCap"/>
         /// per axis (fixed integer grid boundaries, fixed accumulation order — the
         /// VertexColorFitter fixed-grid discipline) and accumulates the weighted
-        /// linear-RGB histogram. sRGB references are converted with fixed float math
-        /// BEFORE binning; weights apply at extract time (A4) — a zero weight adds
-        /// exactly zero mass.
+        /// linear-RGB histogram plus a parallel per-bin weighted color-sum array
+        /// (the exact texel-average color of each bin's mass — see
+        /// <see cref="BinCentroidColor"/>). sRGB references are converted with fixed
+        /// float math BEFORE binning; weights apply at extract time (A4) — a zero
+        /// weight adds exactly zero mass and zero color sum.
         /// </summary>
-        private static void AccumulateHistogram(Color[] pixels, int width, int height, bool isSrgb, float weight, float[] histogram)
+        private static void AccumulateHistogram(Color[] pixels, int width, int height, bool isSrgb, float weight, float[] histogram, float[] colorSums)
         {
             int downWidth = Math.Min(width, kExtractResolutionCap);
             int downHeight = Math.Min(height, kExtractResolutionCap);
@@ -279,10 +282,18 @@ namespace GraffitiEntertainment.Namer.Editor
                     }
 
                     float invCount = 1f / count;
-                    int rBin = ClampToBinIndex(sumR * invCount);
-                    int gBin = ClampToBinIndex(sumG * invCount);
-                    int bBin = ClampToBinIndex(sumB * invCount);
-                    histogram[BinIndex(rBin, gBin, bBin)] += weight;
+                    float avgR = sumR * invCount;
+                    float avgG = sumG * invCount;
+                    float avgB = sumB * invCount;
+                    int rBin = ClampToBinIndex(avgR);
+                    int gBin = ClampToBinIndex(avgG);
+                    int bBin = ClampToBinIndex(avgB);
+                    int binIndex = BinIndex(rBin, gBin, bBin);
+                    histogram[binIndex] += weight;
+                    int sumOffset = binIndex * 3;
+                    colorSums[sumOffset] += weight * avgR;
+                    colorSums[sumOffset + 1] += weight * avgG;
+                    colorSums[sumOffset + 2] += weight * avgB;
                 }
             }
         }
@@ -320,6 +331,31 @@ namespace GraffitiEntertainment.Namer.Editor
         }
 
         /// <summary>
+        /// Representative color of one histogram bin: the mass-weighted centroid of
+        /// the texel colors that landed in the bin when color sums are available,
+        /// falling back to the geometric bin center for an empty bin or a
+        /// sums-less histogram (tests build raw histograms). The geometric center
+        /// quantizes dark colors toward mid-gray — bin 0's midpoint is 0.03125, so
+        /// a linear (0.02, 0.06, 0.02) dark green reads as a gray-green — which
+        /// palette anchors must not inherit.
+        /// </summary>
+        private static Color BinCentroidColor(int binIndex, float[] histogram, float[] colorSums)
+        {
+            float mass = histogram[binIndex];
+            if (colorSums != null && mass > 0f)
+            {
+                int offset = binIndex * 3;
+                return new Color(
+                    colorSums[offset] / mass,
+                    colorSums[offset + 1] / mass,
+                    colorSums[offset + 2] / mass,
+                    1f);
+            }
+
+            return BinCenterColor(binIndex);
+        }
+
+        /// <summary>
         /// Builds the <see cref="kAnchorCount"/> palette anchors: deterministic
         /// hue-quantile init — the occupied chromatic bins are walked in hue order
         /// (ties by bin index ascending, never dictionary-iteration order) and the
@@ -334,9 +370,12 @@ namespace GraffitiEntertainment.Namer.Editor
         /// centers. No random number generation anywhere.
         /// Internal (05.3-03): reused verbatim by <see cref="NamerStyleDecomposer"/>
         /// over the de-graded histogram (D-02/D-04 — one palette-clustering home, so
-        /// the decomposer's anchors cannot drift from the extractor's).
+        /// the decomposer's anchors cannot drift from the extractor's). Bin colors
+        /// come from <see cref="BinCentroidColor"/>: when colorSums carries the
+        /// per-bin weighted texel sums, classification, seeds, and k-means points
+        /// all see the true bin centroid instead of the geometric bin center.
         /// </summary>
-        internal static NamerStyleAnchor[] BuildAnchors(float[] histogram)
+        internal static NamerStyleAnchor[] BuildAnchors(float[] histogram, float[] colorSums)
         {
             List<int> chromaticBins = new List<int>();
             List<int> achromaticBins = new List<int>();
@@ -345,7 +384,7 @@ namespace GraffitiEntertainment.Namer.Editor
             {
                 if (histogram[bin] > 0f)
                 {
-                    Color center = BinCenterColor(bin);
+                    Color center = BinCentroidColor(bin, histogram, colorSums);
                     float hueDegrees;
                     float saturation;
                     RgbToHueSaturation(center.r, center.g, center.b, out hueDegrees, out saturation);
@@ -431,7 +470,7 @@ namespace GraffitiEntertainment.Namer.Editor
             for (int i = 0; i < kAnchorCount; i++)
             {
                 centers[i] = i < initBins.Count
-                    ? BinCenterColor(initBins[i])
+                    ? BinCentroidColor(initBins[i], histogram, colorSums)
                     : new Color(kNeutralGrayChannel, kNeutralGrayChannel, kNeutralGrayChannel, 1f);
             }
 
@@ -450,7 +489,7 @@ namespace GraffitiEntertainment.Namer.Editor
                         continue;
                     }
 
-                    Color center = BinCenterColor(bin);
+                    Color center = BinCentroidColor(bin, histogram, colorSums);
                     int nearest = 0;
                     float nearestDistance = float.MaxValue;
                     for (int a = 0; a < kAnchorCount; a++)

@@ -393,6 +393,10 @@ namespace GraffitiEntertainment.Namer.Tests
             Assert.AreEqual(0f, curve.keys[0].value);
             Assert.AreEqual(1f, curve.keys[1].time);
             Assert.AreEqual(1f, curve.keys[1].value);
+            // 05.3 style-fix B: slope-1 tangents make the diagonal evaluate exactly
+            // linear; zero-tangent keys ease and return 0.156 at t=0.25.
+            Assert.AreEqual(0.25f, curve.Evaluate(0.25f), 1e-4f,
+                "the neutral diagonal must evaluate exactly linear between its keys " + message);
         }
 
         private static AnimationCurve CreateNeutralCurve()

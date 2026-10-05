@@ -33,17 +33,19 @@ namespace GraffitiEntertainment.Namer.Tests
         private const float kP10Fraction = 0.1f;              // WeightedPercentile fraction for p10
         private const float kP90Fraction = 0.9f;              // WeightedPercentile fraction for p90
         // Sequential-composition oracles (05.3 volume-washout fix): the modeled chain
-        // re-bins at bin centers (exposure, contrast), and the baked master curve —
-        // BuildKeys' zero-tangent Keyframes sampled through AnimationCurve —
-        // smoothsteps between keys, deviating up to ~9.6% of each adjacent-key delta
-        // from the piecewise-linear spec map the fit derived (MasterInverse inverts
-        // it linearly). The composed MEAN therefore lands within one bin width
-        // (quantization and interpolation average out) and the percentiles within
-        // seven bins — measured worst 5.6 bins on the identical ramp (p90; the
+        // re-bins at bin centers (exposure, contrast), and the composed MEAN lands
+        // within one bin width (quantization and interpolation average out). The
+        // percentile bound was sized when BuildKeys baked zero-tangent Keyframes
+        // that smoothstepped between keys — up to ~9.6% of each adjacent-key delta
+        // off the piecewise-linear map the fit derived (MasterInverse inverts it
+        // linearly); measured worst 5.6 bins on the identical ramp (p90; the
         // tonemap-shoulder-conjugated lift has the largest key-delta curvature),
-        // 4.1 on the gamma fixture. The retired independent-solve composition misses
-        // by an EV-sized margin (a large fraction of a stop of double correction),
-        // far outside this bound, so the bar still discriminates decisively.
+        // 4.1 on the gamma fixture. BuildKeys now bakes segment-slope tangents
+        // (05.3 style-fix B) so the baked curve IS the linear map; the bound is
+        // retained as the historical worst-case ceiling. The retired
+        // independent-solve composition misses by an EV-sized margin (a large
+        // fraction of a stop of double correction), far outside this bound, so the
+        // bar still discriminates decisively.
         private const double kComposedMeanTolerance = kHistogramBinWidth;
         private const double kComposedPercentileTolerance = 7.0 * kHistogramBinWidth;
         private const double kIdentityRampContrastBound = 6.0; // the identical ramp's EV Jensen residual (~-0.13 through the tonemap shoulder) re-measured as a spread correction — small residual, not an independent full correction
@@ -183,6 +185,69 @@ namespace GraffitiEntertainment.Namer.Tests
             Assert.AreEqual(0.0, (double)fitted.Saturation, kNeutralKnobTolerance);
             AssertComposedChainMatchesReference(sourceStats, referenceStats, fitted,
                 kComposedMeanTolerance, kComposedPercentileTolerance);
+        }
+
+        [Test]
+        public void Fit_IdenticalPair_CurvesEvaluatePiecewiseLinearOffGrid()
+        {
+            // 05.3 style-fix B: BuildKeys bakes segment-slope tangents so
+            // AnimationCurve.Evaluate is exactly the piecewise-linear key map
+            // MasterInverse inverts. Zero-tangent keys eased (Hermite S-curve)
+            // between grid points — the R/G/B "identity" keys sagged below the
+            // diagonal and the master curve disagreed with its own inverse by up
+            // to ~0.016, desaturating per-channel shadow lifts. Every probe sits
+            // BETWEEN grid points, where the defect lived; grid points were always
+            // exact and masked it.
+            const int kFixtureLevels = 256;
+            const float kOffGridTolerance = 1e-5f;
+            float[] kOffGridProbes = { 0.137f, 0.263f, 0.421f, 0.578f, 0.736f, 0.884f };
+
+            Color[] source = new Color[kFixtureLevels];
+            Color[] reference = new Color[kFixtureLevels];
+            for (int i = 0; i < kFixtureLevels; i++)
+            {
+                float g = i / (float)(kFixtureLevels - 1);
+                float tonemapped = NamerStylePostMath.TonemapLdr(new float3(g, g, g)).x;
+                source[i] = GrayPixel(g);
+                reference[i] = EncodePixel(new float3(tonemapped, tonemapped, tonemapped));
+            }
+
+            NamerStylePostStats sourceStats = NamerStylePostFit.AccumulateSource(source);
+            NamerStylePostStats referenceStats = AccumulateReferencePixels(reference, 1f);
+            NamerStylePostFitParams fitted = NamerStylePostFit.Fit(sourceStats, referenceStats, "identical");
+
+            AnimationCurve redCurve = new AnimationCurve(fitted.RedKeys);
+            AnimationCurve greenCurve = new AnimationCurve(fitted.GreenKeys);
+            AnimationCurve blueCurve = new AnimationCurve(fitted.BlueKeys);
+            for (int p = 0; p < kOffGridProbes.Length; p++)
+            {
+                float t = kOffGridProbes[p];
+                Assert.AreEqual(t, redCurve.Evaluate(t), kOffGridTolerance,
+                    "identity R keys must evaluate exactly linear between grid points");
+                Assert.AreEqual(t, greenCurve.Evaluate(t), kOffGridTolerance,
+                    "identity G keys must evaluate exactly linear between grid points");
+                Assert.AreEqual(t, blueCurve.Evaluate(t), kOffGridTolerance,
+                    "identity B keys must evaluate exactly linear between grid points");
+            }
+
+            Keyframe[] masterKeys = fitted.MasterKeys;
+            float[] masterValues = new float[masterKeys.Length];
+            for (int i = 0; i < masterKeys.Length; i++)
+            {
+                masterValues[i] = masterKeys[i].value;
+            }
+
+            // Segment midpoints are strictly inside their own segment (the fit's
+            // clip-guard enforces strictly rising keys), so MasterInverse maps each
+            // to this segment and Evaluate must return the exact midpoint value.
+            AnimationCurve masterCurve = new AnimationCurve(masterKeys);
+            for (int i = 0; i < masterValues.Length - 1; i++)
+            {
+                float y = 0.5f * (masterValues[i] + masterValues[i + 1]);
+                float t = NamerStylePostFit.MasterInverse(masterValues, y);
+                Assert.AreEqual(y, masterCurve.Evaluate(t), kOffGridTolerance,
+                    "master Evaluate and MasterInverse must be exact algebraic inverses under linear tangents (segment " + i + ")");
+            }
         }
 
         /// <summary>

@@ -938,14 +938,28 @@ namespace GraffitiEntertainment.Namer.Editor
         }
 
         /// <summary>
-        /// Uniform-grid Keyframe construction from curve values.
+        /// Uniform-grid Keyframe construction from curve values with exact
+        /// piecewise-linear segments: every key's in- and out-tangent equal the
+        /// slope of its adjacent segment (end keys mirror their only segment), so
+        /// <see cref="AnimationCurve.Evaluate"/> matches the linear interpolation
+        /// <see cref="MasterInverse"/> inverts. Zero-tangent keys ease (Hermite
+        /// S-curve) between grid points, which made the fit's forward evaluation
+        /// disagree with its own inverse by up to ~0.016 and made even identity
+        /// keys sag below the diagonal.
         /// </summary>
         private static Keyframe[] BuildKeys(float[] values)
         {
             Keyframe[] keys = new Keyframe[values.Length];
+            float step = 1f / (kCurveKeyCount - 1);
             for (int i = 0; i < values.Length; i++)
             {
-                keys[i] = new Keyframe(i / (float)(kCurveKeyCount - 1), values[i]);
+                float inSlope = i > 0
+                    ? (values[i] - values[i - 1]) / step
+                    : (values[1] - values[0]) / step;
+                float outSlope = i < values.Length - 1
+                    ? (values[i + 1] - values[i]) / step
+                    : inSlope;
+                keys[i] = new Keyframe(i * step, values[i], inSlope, outSlope);
             }
 
             return keys;

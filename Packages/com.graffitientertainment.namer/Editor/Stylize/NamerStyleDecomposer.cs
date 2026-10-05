@@ -569,6 +569,7 @@ namespace GraffitiEntertainment.Namer.Editor
             AnimationCurve blueCurve = CloneCurveOrNull(grade.BlueKeys);
 
             float[] paletteHistogram = new float[PaletteHistogramBinCount];
+            float[] paletteColorSums = new float[PaletteHistogramBinCount * 3];
             double confidentMass = 0.0;
             double contaminatedMass = 0.0;
             double totalMass = 0.0;
@@ -624,12 +625,17 @@ namespace GraffitiEntertainment.Namer.Editor
                         paletteColor = NamerStyleGradeMath.DeGrade(decoded, grade, redCurve, greenCurve, blueCurve);
                     }
 
-                    paletteHistogram[PaletteBinIndex(paletteColor)] += cachedReference.Weight * confidence;
+                    int paletteBin = PaletteBinIndex(paletteColor);
+                    paletteHistogram[paletteBin] += cachedReference.Weight * confidence;
+                    int paletteSumOffset = paletteBin * 3;
+                    paletteColorSums[paletteSumOffset] += cachedReference.Weight * confidence * paletteColor.x;
+                    paletteColorSums[paletteSumOffset + 1] += cachedReference.Weight * confidence * paletteColor.y;
+                    paletteColorSums[paletteSumOffset + 2] += cachedReference.Weight * confidence * paletteColor.z;
                 }
             }
 
             // ================= PALETTE (shipped deterministic k-means, reused verbatim) =================
-            NamerStyleAnchor[] anchors = NamerStyleExtractor.BuildAnchors(paletteHistogram);
+            NamerStyleAnchor[] anchors = NamerStyleExtractor.BuildAnchors(paletteHistogram, paletteColorSums);
 
             float confidentFraction = totalMass > 0.0 ? (float)(confidentMass / totalMass) : 0f;
             float contaminatedFraction = totalMass > 0.0 ? (float)(contaminatedMass / totalMass) : 0f;

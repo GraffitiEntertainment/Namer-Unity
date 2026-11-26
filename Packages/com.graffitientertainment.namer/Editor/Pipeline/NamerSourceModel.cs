@@ -20,6 +20,24 @@ namespace GraffitiEntertainment.Namer.Editor
     }
 
     /// <summary>
+    /// Material property dialect an inspection was read in (q7g). The dialect selects
+    /// the CHANNEL CONVENTIONS the GPU kernels and upload remaps must honor — the
+    /// property names themselves are resolved by <see cref="SourceInspector"/>'s
+    /// per-dialect reader. <see cref="Unity"/> (0, the default): metallic = R,
+    /// smoothness = A of <c>_MetallicGlossMap</c>, AO = G of <c>_OcclusionMap</c>
+    /// (URP Lit / Standard / generic). <see cref="Gltf"/> (1, gltfast
+    /// <c>glTF/PbrMetallicRoughness</c>): metallic = B, roughness = G of
+    /// <c>metallicRoughnessTexture</c>, occlusion = R of <c>occlusionTexture</c> —
+    /// the upload remaps move these into the Unity layout the kernels already
+    /// consume.
+    /// </summary>
+    public enum NamerMaterialDialect
+    {
+        Unity = 0,
+        Gltf = 1,
+    }
+
+    /// <summary>
     /// Serializable inspection result for a single unique source material (D-03).
     /// Holds map references, per-map sRGB/channel metadata, scalar fallbacks, and any
     /// warnings produced during discovery. This is the CPU-side data model that plans
@@ -53,6 +71,11 @@ namespace GraffitiEntertainment.Namer.Editor
         public string ShaderName;
         public bool IsUrpLit;
         public bool IsStandard;
+
+        // q7g dialect (inline Unity default per the field-initialization convention
+        // above): every existing construction path stays byte-identical until the
+        // glTF reader sets it — the upload remaps key off this field.
+        public NamerMaterialDialect Dialect = NamerMaterialDialect.Unity;
 
         public Texture2D BaseMap;
         public bool BaseMapIsSrgb;

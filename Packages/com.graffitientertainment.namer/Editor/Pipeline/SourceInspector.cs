@@ -14,6 +14,10 @@ namespace GraffitiEntertainment.Namer.Editor
     /// Map-discovery conventions locked here (URP Lit <c>_SmoothnessTextureChannel</c>
     /// indirection, AO in the green channel of <c>_OcclusionMap</c>, metallic = R /
     /// smoothness = A of <c>_MetallicGlossMap</c>) before the GPU kernels consume them.
+    /// The gltfast dialect (<c>glTF/PbrMetallicRoughness</c>) maps its glTF-named
+    /// properties and channel conventions onto the same fields, flagging
+    /// <see cref="NamerMaterialInspection.Dialect"/> so the uploads can remap
+    /// channels into the Unity layout the kernels expect.
     /// Source assets are never mutated (no importer-flag flips or asset writes);
     /// source sRGB/isReadable flags are only read.
     /// </summary>
@@ -373,6 +377,12 @@ namespace GraffitiEntertainment.Namer.Editor
             {
                 ReadStandard(material, result);
             }
+            else if (material.HasProperty("baseColorTexture"))
+            {
+                // gltfast material dialect (Built-In / URP / ShaderGraph variants all
+                // carry the same glTF reference names). Supported — no warning.
+                ReadGltf(material, result);
+            }
             else
             {
                 ReadGeneric(material, result);
@@ -434,6 +444,59 @@ namespace GraffitiEntertainment.Namer.Editor
             if (material.HasProperty("_Mode"))
             {
                 result.SurfaceType = material.GetFloat("_Mode") >= 2f ? 1f : 0f;
+            }
+        }
+
+        /// <summary>
+        /// Reads the gltfast material dialect (<c>glTF/PbrMetallicRoughness</c>,
+        /// Built-In .shader and both ShaderGraph variants — same reference names).
+        /// Maps glTF-named properties onto the inspection fields; scalars follow the
+        /// glTF convention (metallicFactor / roughnessFactor are ROUGHNESS directly,
+        /// not smoothness), and the Dialect flag selects the channel-remapping upload
+        /// variants downstream. All reads go through the guarded <c>TryGet*</c>
+        /// helpers, so a material routing in through the baseColorTexture gate with
+        /// missing properties (unlit / specular-glossiness variants) degrades to the
+        /// neutral defaults instead of throwing.
+        ///
+        /// Known limitation: transparent / alpha-tested glTF materials
+        /// (<c>_ALPHABLEND_ON</c> / <c>_ALPHATEST_ON</c>) stay an opaque surface —
+        /// SurfaceType keeps the 0f prelude default and AssetGenerator's
+        /// IsAlphaTested does not detect their keywords.
+        /// </summary>
+        private static void ReadGltf(Material material, NamerMaterialInspection result)
+        {
+            result.Dialect = NamerMaterialDialect.Gltf;
+
+            result.BaseMap = TryGetTexture(material, "baseColorTexture");
+            result.BaseMapIsSrgb = IsSrgb(result.BaseMap);
+            result.BaseColor = TryGetColor(material, "baseColorFactor", Color.white);
+
+            result.NormalMap = TryGetTexture(material, "normalTexture");
+            result.BumpScale = TryGetFloat(material, "normalTexture_scale", 1f);
+
+            result.MetallicGlossMap = TryGetTexture(material, "metallicRoughnessTexture");
+            result.Metallic = TryGetFloat(material, "metallicFactor", 1f);
+            float roughnessFactor = TryGetFloat(material, "roughnessFactor", 1f);
+            // With a map, the kernel's map path multiplies the texel alpha by the
+            // scalar, so the identity 1 is exact for the glTF default factor and the
+            // (1 - g*f) form for f != 1 is disclosed below. Without a map, the
+            // no-map kernel path consumes the scalar directly: smoothness = 1 - f.
+            result.Smoothness = result.MetallicGlossMap != null ? 1f : 1f - roughnessFactor;
+            result.SmoothnessTextureChannel = 0;
+
+            result.OcclusionMap = TryGetTexture(material, "occlusionTexture");
+            result.OcclusionStrength = TryGetFloat(material, "occlusionTexture_strength", 1f);
+
+            result.EmissionMap = TryGetTexture(material, "emissiveTexture");
+            result.EmissionColor = TryGetColor(material, "emissiveFactor", Color.black);
+
+            result.Cutoff = TryGetFloat(material, "alphaCutoff", 0.5f);
+
+            if (result.MetallicGlossMap != null
+                && (!Mathf.Approximately(result.Metallic, 1f) || !Mathf.Approximately(roughnessFactor, 1f)))
+            {
+                result.Warnings.Add("metallicRoughnessTexture with non-default metallicFactor/roughnessFactor — "
+                    + "glTF multiplies texels by the factors, NAMER's map-wins kernel convention approximates them (map still transfers).");
             }
         }
 

@@ -38,16 +38,16 @@ namespace GraffitiEntertainment.Namer.Editor
     /// A/B judgment. Rotation is now one shared two-axis yaw+pitch quaternion applied to
     /// BOTH panes in sync (amended 2026-09-16: pane sync is the invariant, not axis
     /// restriction; pitch is clamped to ±89°). Zoom is orthographic size — a scale of the
-    /// pair, never camera distance or FOV. The initial size frames the object's neutral
-    /// AABB tightly — <see cref="InnerMarginPx"/> toward the divider, <see cref="MarginPx"/>
-    /// on the outer/vertical edges — and each pane's object is divider-anchored (its inner
-    /// edge sits exactly <see cref="InnerMarginPx"/> from the divider). Zoom grows each
-    /// object outward from the divider — never across it; clipping at the outer/top/bottom
-    /// edges is accepted window behavior — and the anchor is fixed at Frame from the neutral
-    /// AABB (the first positioning) so orbit spins each model in place about a fixed center;
-    /// zoom grows each model outward from the divider; silhouette overflow past the divider at
-    /// extreme combined rotations is clipped invisible by the two-cycle per-pane render
-    /// (Task 2) (GAP-5).
+    /// pair, never camera distance or FOV. The initial size frames the object's neutral AABB
+    /// with the horizontal fit on the yaw circumradius sqrt(ex^2 + ez^2) (the worst-case
+    /// screen-horizontal width under yaw orbit) and <see cref="MarginPx"/> on the
+    /// outer/vertical edges; each pane's object is anchored at that circumradius so yaw
+    /// orbit never sweeps the silhouette across the divider at neutral zoom; zoom scales
+    /// each object about its own screen-space center (its x,y center never moves); the
+    /// anchor is fixed at Frame (the first positioning) so orbit spins each model in place
+    /// about a fixed center; overflow past the divider at deep zoom-in or extreme pitch is
+    /// clipped invisible by the two-cycle per-pane render (GAP-5 clipping stays the
+    /// mechanism).
     /// Orbit rotates each instance IN PLACE about its own bounds center (the standard
     /// Unity object-preview expectation — drag spins the object, camera stays put);
     /// ctrl+drag strafes the shared camera in its view plane (Pan) — the one
@@ -85,9 +85,11 @@ namespace GraffitiEntertainment.Namer.Editor
         private float _panX;
         private float _panY;
 
-        // The neutral-rotation AABB half-extents of the framed mesh. The degenerate defaults
-        // (1f) only matter before the first Frame; Render always re-fits when the mesh changes.
-        private float _framedHalfWidth = 1f;
+        // The yaw circumradius sqrt(ex^2 + ez^2) of the framed mesh's neutral AABB — the
+        // widest the object's footprint gets in the screen-horizontal plane under yaw orbit —
+        // and the neutral-rotation AABB Y half-extent. The degenerate defaults (1f) only
+        // matter before the first Frame; Render always re-fits when the mesh changes.
+        private float _framedYawCircumradius = 1f;
         private float _framedHalfHeight = 1f;
 
         // Persistent per-pane render targets owned by the renderer (blit targets; reallocc'd
@@ -187,10 +189,10 @@ namespace GraffitiEntertainment.Namer.Editor
             // transform maps v -> rotation * v + position, so countering the rotated
             // bounds center keeps each pane's object anchored on the ±PaneAnchorWorld
             // offset while it spins (camera fixed — Unity Inspector-preview semantics).
-            // The anchor derives from the neutral _framedHalfWidth captured at Frame plus the
-            // orthographic-size (zoom) term — it does not change under orbit, so the inner
-            // edge stays InnerMarginPx from the divider and zoom grows each object outward
-            // from the divider (never across it).
+            // The anchor derives from the yaw circumradius captured at Frame plus the
+            // orthographic-size (zoom) term — it does not change under orbit, and it is
+            // proportional to the orthographic size so zoom scales each object about its
+            // own center (never across the divider at neutral zoom).
             Quaternion meshRotation = Quaternion.Euler(_pitch, _yaw, 0f);
             Vector3 rotatedBoundsCenter = meshRotation * beforeMesh.bounds.center;
             Vector2 drawOffsets = GetPaneDrawOffsets(aspect, rect.height);
@@ -393,10 +395,11 @@ namespace GraffitiEntertainment.Namer.Editor
         }
 
         /// <summary>
-        /// Re-fits the framing to <paramref name="mesh"/>'s neutral-rotation AABB
-        /// half-extents so each pane's own object hugs the divider with an
-        /// <see cref="InnerMarginPx"/> screen-space inner margin (D-09: framing re-fits on
-        /// selection change). Resets zoom, yaw, pitch, and pan.
+        /// Re-fits the framing to <paramref name="mesh"/>'s neutral-rotation AABB — the
+        /// horizontal fit on the yaw circumradius sqrt(ex^2 + ez^2), the vertical fit on the
+        /// Y half-extent — so each pane's object keeps an <see cref="InnerMarginPx"/> gap
+        /// from its circumradius footprint to the divider at neutral zoom (D-09: framing
+        /// re-fits on selection change). Resets zoom, yaw, pitch, and pan.
         /// </summary>
         public void Frame(Mesh mesh)
         {
@@ -407,12 +410,13 @@ namespace GraffitiEntertainment.Namer.Editor
 
             _framedMesh = mesh;
 
-            // Tight neutral-AABB fit: store the axis half-extents at the neutral rotation.
-            // The fit is fixed at Frame — anchoring (PaneAnchorWorld), not fitting, absorbs
-            // orbit — so no re-fit on orbit is needed (Frame's existing neutral reset of
-            // yaw/pitch is kept).
+            // Tight neutral-AABB fit: store the yaw circumradius and the Y half-extent at
+            // the neutral rotation. The fit is fixed at Frame — anchoring
+            // (PaneAnchorWorld), not fitting, absorbs orbit — so no re-fit on orbit is
+            // needed (Frame's existing neutral reset of yaw/pitch is kept).
             Vector3 extents = mesh.bounds.extents;
-            _framedHalfWidth = extents.x > 0f ? extents.x : 1f;
+            float yawCircumradius = Mathf.Sqrt(extents.x * extents.x + extents.z * extents.z);
+            _framedYawCircumradius = yawCircumradius > 0f ? yawCircumradius : 1f;
             _framedHalfHeight = extents.y > 0f ? extents.y : 1f;
 
             _zoomScale = 1f;
@@ -466,30 +470,41 @@ namespace GraffitiEntertainment.Namer.Editor
         /// <see cref="MarginPx"/> on the outer/vertical edges, for the given
         /// <paramref name="aspect"/> (width / height) and <paramref name="rectHeightPx"/> at
         /// the current zoom scale — the same pure expression <see cref="Render"/> applies to
-        /// the camera.
+        /// the camera. The horizontal fit fits the yaw circumradius sqrt(ex^2 + ez^2) (the
+        /// worst-case width under yaw orbit); the vertical fit stays the neutral extents.y.
         /// </summary>
         public float OrthographicSizeForAspect(float aspect, float rectHeightPx)
         {
             float paneWidthPx = aspect * rectHeightPx / 2f;   // one pane = half the full rect
-            float horizFit = _framedHalfWidth * rectHeightPx / Mathf.Max(paneWidthPx - InnerMarginPx - MarginPx, 1f);
+            float horizFit = _framedYawCircumradius * rectHeightPx / Mathf.Max(paneWidthPx - InnerMarginPx - MarginPx, 1f);
             float vertFit  = _framedHalfHeight * rectHeightPx / Mathf.Max(rectHeightPx - 2f * MarginPx, 1f);
             return Mathf.Max(horizFit, vertFit) * Mathf.Clamp(_zoomScale, MinZoomScale, MaxZoomScale);
         }
 
         /// <summary>
         /// The world-x distance of each pane's object center from the divider (world x = 0):
-        /// the neutral X half-extent captured at Frame plus <see cref="InnerMarginPx"/>
-        /// expressed in world units at the current orthographic size. Fixed under orbit (the
-        /// first positioning) so orbit spins each model in place; still scales with zoom so
-        /// zoom grows each object outward from the divider. Overflow past the divider at
-        /// extreme combined rotations is clipped invisible by the two-cycle per-pane render
-        /// (each pane renders its own mesh into its own RT; the window discards the far half
-        /// of each RT).
+        /// the clamped zoom scale times the yaw circumradius captured at Frame plus
+        /// <see cref="InnerMarginPx"/> expressed in world units at the current orthographic
+        /// size — at neutral zoom the gap from the circumradius footprint to the divider is
+        /// exactly <see cref="InnerMarginPx"/>. Proportional to the orthographic size, so
+        /// zoom scales each object about its own screen-space center. Fixed under orbit (the
+        /// first positioning) so orbit spins each model in place; overflow past the divider
+        /// at deep zoom-in or extreme combined rotations is clipped invisible by the
+        /// two-cycle per-pane render (each pane renders its own mesh into its own RT; the
+        /// window discards the far half of each RT).
         /// </summary>
         public float PaneAnchorWorld(float aspect, float rectHeightPx)
         {
             float orthoSize = OrthographicSizeForAspect(aspect, rectHeightPx);
-            return _framedHalfWidth + InnerMarginPx * (2f * orthoSize / Mathf.Max(rectHeightPx, 1f));
+            // OrthographicSizeForAspect clamps _zoomScale internally; using the SAME clamped
+            // value here keeps the anchor exactly proportional to orthoSize (orthoSize =
+            // maxFit * clampedZoom, so BOTH anchor terms scale with the clamped zoom —
+            // anchor/orthoSize is constant under zoom, including inside the clamp regions,
+            // and each object's screen-space center anchor / (orthoSize * aspect) never
+            // moves).
+            float zoomScale = Mathf.Clamp(_zoomScale, MinZoomScale, MaxZoomScale);
+            return zoomScale * _framedYawCircumradius
+                + InnerMarginPx * (2f * orthoSize / Mathf.Max(rectHeightPx, 1f));
         }
 
         /// <summary>
@@ -497,8 +512,9 @@ namespace GraffitiEntertainment.Namer.Editor
         /// where <see cref="PaneAnchorWorld"/> is the divider-anchored distance of each
         /// pane's object center from the divider (world x = 0) at the current zoom
         /// (rotation-stable — fixed at Frame). <see cref="Render"/> draws the before mesh at
-        /// <c>.x</c> and the after mesh at <c>.y</c> so each pane's inner edge sits exactly
-        /// <see cref="InnerMarginPx"/> from the divider — never centered (GAP-4).
+        /// <c>.x</c> and the after mesh at <c>.y</c> so each pane's object center sits at its
+        /// anchor derived from the yaw circumradius — never centered (GAP-4) — with zoom
+        /// scaling each object about its own center.
         /// </summary>
         public Vector2 GetPaneDrawOffsets(float aspect, float rectHeightPx)
         {

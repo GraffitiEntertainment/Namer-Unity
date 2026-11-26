@@ -35,6 +35,8 @@ Shader "Hidden/Namer/NamerRawCopy"
             #pragma fragment frag
             #pragma multi_compile _ _REENCODE_SRGB
             #pragma multi_compile _ _UNPACK_NORMAL
+            #pragma multi_compile _ _GLTF_MR
+            #pragma multi_compile _ _GLTF_AO
             #include "UnityCG.cginc"
 
             sampler2D _MainTex;
@@ -92,6 +94,22 @@ Shader "Hidden/Namer/NamerRawCopy"
                 float zy = 2.0 * ny - 1.0;
                 float nz = sqrt(saturate(1.0 - zx * zx - zy * zy));
                 c = float4(nx, 1.0 - ny, nz * 0.5 + 0.5, 1.0);
+                #endif
+                #ifdef _GLTF_MR
+                // glTF packs roughness in G and metallic in B of the
+                // metallicRoughnessTexture (R holds AO when the ORM image is shared
+                // — occlusionTexture is then literally this texture and the AO
+                // upload reads its R). NAMER's kernels consume the Unity layout
+                // r = metallic, a = smoothness, so r <- b and a <- 1 - g; G/B are
+                // dead downstream. Mirrors gltfast's own MetallicGloss .bg
+                // swizzle. Linear data map — never combines with _REENCODE_SRGB.
+                c = float4(c.b, 0.0, 0.0, 1.0 - c.g);
+                #endif
+                #ifdef _GLTF_AO
+                // glTF packs occlusion in R while every NAMER AO consumer reads G
+                // (CSNormalize, octahedral pack, AO remap/blur) — replicate R into
+                // RGB so the green-reading consumers get the authored AO.
+                c = float4(c.rrr, c.a);
                 #endif
                 return c;
             }

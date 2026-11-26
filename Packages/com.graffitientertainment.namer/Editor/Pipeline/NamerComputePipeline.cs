@@ -31,12 +31,36 @@ namespace GraffitiEntertainment.Namer.Editor
     /// The <c>_BaseColor</c> tint is intentionally NOT baked into the normalized base —
     /// it stays as material metadata on the runtime NAMER shader.
     /// </summary>
+    /// <summary>
+    /// Channel-layout remap an <see cref="NamerComputePipeline.Upload"/> applies in
+    /// the raw-copy blit (q7g). <see cref="None"/> (0) is the verbatim raw copy the
+    /// Unity dialect (URP Lit / Standard / generic) has always used.
+    /// <see cref="UnpackNormal"/> (1) selects the normal-map layout normalization
+    /// (x = r * a, z rebuilt, green flipped to the DirectX texel).
+    /// <see cref="GltfMetallicRoughness"/> (2) moves a gltfast
+    /// metallicRoughnessTexture into the Unity kernel layout: r &lt;- metallic (B),
+    /// a &lt;- smoothness (1 - roughness G). <see cref="GltfOcclusion"/> (3)
+    /// replicates a glTF occlusionTexture's R (the AO channel) into RGB for the
+    /// green-reading NAMER AO consumers. Only AUTHORED maps take a glTF remap —
+    /// neutral fills are Unity-layout / channel-uniform and always upload as
+    /// <see cref="None"/>.
+    /// </summary>
+    internal enum NamerUploadRemap
+    {
+        None = 0,
+        UnpackNormal = 1,
+        GltfMetallicRoughness = 2,
+        GltfOcclusion = 3,
+    }
+
     public sealed class NamerComputePipeline : IDisposable
     {
         private const string ComputeShaderPath = "Packages/com.graffitientertainment.namer/Compute/NAMERPack.compute";
         private const string RawCopyShaderPath = "Packages/com.graffitientertainment.namer/Editor/Pipeline/NamerRawCopy.shader";
         internal const string ReencodeSrgbKeyword = "_REENCODE_SRGB";
         internal const string UnpackNormalKeyword = "_UNPACK_NORMAL";
+        internal const string GltfMetallicRoughnessKeyword = "_GLTF_MR";
+        internal const string GltfOcclusionKeyword = "_GLTF_AO";
         internal const int DefaultBaseResolution = 256;
 
         private static readonly Color NeutralNormalFill = new Color(0.5f, 0.5f, 1.0f, 1.0f);
@@ -250,7 +274,10 @@ namespace GraffitiEntertainment.Namer.Editor
                     // source data and always transfers, regardless of the AO stage
                     // checkbox (the checkbox gates synthesis only).
                     aoIn = _pool.Lease(unorm8);
-                    Upload(inspection.OcclusionMap, aoIn, WhiteFill());
+                    Upload(inspection.OcclusionMap, aoIn, WhiteFill(),
+                        inspection.Dialect == NamerMaterialDialect.Gltf && inspection.OcclusionMap != null
+                            ? NamerUploadRemap.GltfOcclusion
+                            : NamerUploadRemap.None);
 
                     // 05-03 D-08 (STYL-05): authored AO now honors the strength/contrast
                     // remap with the cavity floor, exactly like the extracted/baked paths.
@@ -289,7 +316,10 @@ namespace GraffitiEntertainment.Namer.Editor
                     Upload(null, aoIn, WhiteFill());
                 }
 
-                Upload(inspection.MetallicGlossMap, metallicGlossIn, NeutralMetallicGlossTexture());
+                Upload(inspection.MetallicGlossMap, metallicGlossIn, NeutralMetallicGlossTexture(),
+                    inspection.Dialect == NamerMaterialDialect.Gltf && inspection.MetallicGlossMap != null
+                        ? NamerUploadRemap.GltfMetallicRoughness
+                        : NamerUploadRemap.None);
 
                 // (a) Normalize + octahedral encode -> _BaseColorOut / _PackInputs / _Octahedral.
                 BindAndDispatchNormalizeEncode(inspection, baseColorIn, normalTexel, aoIn, metallicGlossIn,
@@ -638,10 +668,15 @@ namespace GraffitiEntertainment.Namer.Editor
 
         internal static void Upload(Texture source, RenderTexture target, Texture2D fallback)
         {
-            Upload(source, target, fallback, unpackNormal: false);
+            Upload(source, target, fallback, NamerUploadRemap.None);
         }
 
         internal static void Upload(Texture source, RenderTexture target, Texture2D fallback, bool unpackNormal)
+        {
+            Upload(source, target, fallback, unpackNormal ? NamerUploadRemap.UnpackNormal : NamerUploadRemap.None);
+        }
+
+        internal static void Upload(Texture source, RenderTexture target, Texture2D fallback, NamerUploadRemap remap)
         {
             Texture upload = source != null ? source : fallback;
 
@@ -671,13 +706,38 @@ namespace GraffitiEntertainment.Namer.Editor
             // and the octahedral encode needs the authored [0,1] DirectX texel, not
             // the swizzled bytes. Normal-map textures are always linear, so the
             // sRGB-reencode and unpack variants never combine in practice.
-            if (unpackNormal)
+            if (remap == NamerUploadRemap.UnpackNormal)
             {
                 rawCopy.EnableKeyword(UnpackNormalKeyword);
             }
             else
             {
                 rawCopy.DisableKeyword(UnpackNormalKeyword);
+            }
+
+            // glTF channel-layout remaps (q7g): gltfast materials pack roughness in
+            // G / metallic in B of the metallicRoughnessTexture and occlusion in R of
+            // the occlusionTexture, while the kernels consume the Unity layout
+            // (metallic = r, smoothness = a; AO read from g). Linear data maps —
+            // they never combine with _REENCODE_SRGB. Only the AUTHORED map is ever
+            // uploaded through a remap; neutral fills are Unity-layout /
+            // channel-uniform and always take None.
+            if (remap == NamerUploadRemap.GltfMetallicRoughness)
+            {
+                rawCopy.EnableKeyword(GltfMetallicRoughnessKeyword);
+            }
+            else
+            {
+                rawCopy.DisableKeyword(GltfMetallicRoughnessKeyword);
+            }
+
+            if (remap == NamerUploadRemap.GltfOcclusion)
+            {
+                rawCopy.EnableKeyword(GltfOcclusionKeyword);
+            }
+            else
+            {
+                rawCopy.DisableKeyword(GltfOcclusionKeyword);
             }
 
             Graphics.Blit(upload, target, rawCopy);

@@ -89,9 +89,11 @@ namespace GraffitiEntertainment.Namer.Editor
         /// inline and its returned task is complete — see the wrapper's
         /// completed-task contract), the awaitable entry point injects
         /// <see cref="ReadBackPairAsync"/> and <see cref="ReadBackResidualAsync"/>.
-        /// Everything else in this method is synchronous main-thread work (path
-        /// composition, preflight, the sRGB-encode blit, Texture2D construction,
-        /// encodes, disk writes, imports).
+        /// The pair seam returns owned managed copies harvested inside each
+        /// request's await continuation, so no request state crosses a continuation
+        /// boundary into this method. Everything else in this method is synchronous
+        /// main-thread work (path composition, preflight, the sRGB-encode blit,
+        /// Texture2D construction, encodes, disk writes, imports).
         /// </summary>
         private async Task<NamerGeneratedAsset> GenerateCoreAsync(
             NamerComputeResult result,
@@ -99,7 +101,7 @@ namespace GraffitiEntertainment.Namer.Editor
             NamerProcessorSettings settings,
             string destinationFolder,
             NamerDecompData decomp,
-            Func<RenderTexture, RenderTexture, Task<(AsyncGPUReadbackRequest surface, AsyncGPUReadbackRequest encodedBase)>> readBackPairAsync,
+            Func<RenderTexture, RenderTexture, Task<(byte[] surface, byte[] encodedBase)>> readBackPairAsync,
             Func<RenderTexture, Task<Texture2D>> readBackResidualAsync)
         {
             if (result == null)
@@ -180,20 +182,19 @@ namespace GraffitiEntertainment.Namer.Editor
             // D-08: read back via the pipeline's AsyncGPUReadback contract. Both RTs are
             // RGBA32-quantized on readback; the seam issues the pair together, then
             // waits — forcePlayerLoopUpdate pumps the requests even in edit mode where
-            // there is no player loop driving async GPU reads.
-            (AsyncGPUReadbackRequest surfaceRequest, AsyncGPUReadbackRequest baseRequest) =
-                await readBackPairAsync(result.PackedSurface, baseEncodeRt);
-
-            if (surfaceRequest.hasError || baseRequest.hasError)
+            // there is no player loop driving async GPU reads. The seam returns owned
+            // bytes harvested inside its continuation window, so no request struct
+            // crosses a continuation boundary.
+            byte[] surfaceData;
+            byte[] baseData;
+            try
+            {
+                (surfaceData, baseData) = await readBackPairAsync(result.PackedSurface, baseEncodeRt);
+            }
+            finally
             {
                 RenderTexture.ReleaseTemporary(baseEncodeRt);
-                throw new InvalidOperationException(
-                    "GPU readback failed while generating NAMER assets; no files were written.");
             }
-
-            NativeArray<byte> surfaceData = surfaceRequest.GetData<byte>();
-            NativeArray<byte> baseData = baseRequest.GetData<byte>();
-            RenderTexture.ReleaseTemporary(baseEncodeRt);
 
             // Packed surface: linear data (R8G8B8A8_UNorm), loaded raw with no color-space
             // conversion. Bit-packed alpha cannot survive any conversion, compression,
@@ -598,11 +599,13 @@ namespace GraffitiEntertainment.Namer.Editor
         /// <summary>
         /// Blocking surface + encoded-base readback pair injected by
         /// <see cref="Generate"/> (completed-task contract): both RGBA32 requests are
-        /// issued, then both awaited via
-        /// <see cref="AsyncGPUReadbackRequest.WaitForCompletion"/> — the original
-        /// synchronous generation behavior, preserved exactly.
+        /// issued, then both completed via
+        /// <see cref="AsyncGPUReadbackRequest.WaitForCompletion"/> — which keeps each
+        /// request valid within the same tick — before the shared tail harvests each
+        /// one into owned managed bytes (seam symmetry with
+        /// <see cref="ReadBackPairAsync"/>'s per-request harvest).
         /// </summary>
-        private static Task<(AsyncGPUReadbackRequest surface, AsyncGPUReadbackRequest encodedBase)> ReadBackPairSync(
+        internal static Task<(byte[] surface, byte[] encodedBase)> ReadBackPairSync(
             RenderTexture surface,
             RenderTexture encodedBase)
         {
@@ -617,17 +620,26 @@ namespace GraffitiEntertainment.Namer.Editor
             surfaceRequest.WaitForCompletion();
             baseRequest.WaitForCompletion();
 
-            return Task.FromResult((surfaceRequest, baseRequest));
+            byte[] surfaceBytes = FinishReadBackPair(surfaceRequest);
+            byte[] baseBytes = FinishReadBackPair(baseRequest);
+
+            return Task.FromResult((surfaceBytes, baseBytes));
         }
 
         /// <summary>
         /// Awaitable surface + encoded-base readback pair injected by
-        /// <see cref="GenerateAsync"/>: both RGBA32 requests are issued together,
-        /// then awaited together (the same GPU-side pairing as
-        /// <see cref="ReadBackPairSync"/>) via
-        /// <see cref="NamerComputePipeline.RequestReadbackAsync"/>.
+        /// <see cref="GenerateAsync"/>: both RGBA32 requests are issued together (the
+        /// same GPU-side pairing as <see cref="ReadBackPairSync"/>), and each
+        /// request's error gate plus owned-byte harvest runs INSIDE its own await
+        /// continuation — Unity 6 edit mode disposes a fulfilled request on the next
+        /// editor update (probe r17), and at large sizes the two fulfillments
+        /// straddle updates, so the first-completed request's data must not wait for
+        /// the second. A surface error therefore throws before the base request is
+        /// awaited; the abandoned base task cannot change the outcome (the seam has
+        /// already failed with the identical message) and its unobserved exception,
+        /// if any, is finalizer noise, not a crash.
         /// </summary>
-        private static async Task<(AsyncGPUReadbackRequest surface, AsyncGPUReadbackRequest encodedBase)> ReadBackPairAsync(
+        internal static async Task<(byte[] surface, byte[] encodedBase)> ReadBackPairAsync(
             RenderTexture surface,
             RenderTexture encodedBase)
         {
@@ -636,7 +648,39 @@ namespace GraffitiEntertainment.Namer.Editor
             Task<AsyncGPUReadbackRequest> baseTask =
                 NamerComputePipeline.RequestReadbackAsync(encodedBase, 0, TextureFormat.RGBA32);
 
-            return (await surfaceTask, await baseTask);
+            byte[] surfaceBytes = FinishReadBackPair(await surfaceTask);
+            byte[] baseBytes = FinishReadBackPair(await baseTask);
+
+            return (surfaceBytes, baseBytes);
+        }
+
+        /// <summary>
+        /// Shared tail of <see cref="ReadBackPairSync"/> and
+        /// <see cref="ReadBackPairAsync"/>: error gate plus owned-byte harvest
+        /// inside the caller's continuation window. Throws the generation-time "no
+        /// files were written" <see cref="InvalidOperationException"/> on a failed
+        /// readback, then copies the request's data into a managed array so no
+        /// <see cref="AsyncGPUReadbackRequest"/> state escapes the pair readers.
+        /// </summary>
+        private static byte[] FinishReadBackPair(AsyncGPUReadbackRequest request)
+        {
+            if (request.hasError)
+            {
+                throw new InvalidOperationException(
+                    "GPU readback failed while generating NAMER assets; no files were written.");
+            }
+
+            NativeArray<byte> data = request.GetData<byte>();
+            try
+            {
+                byte[] managed = new byte[data.Length];
+                data.CopyTo(managed);
+                return managed;
+            }
+            finally
+            {
+                data.Dispose();
+            }
         }
 
         /// <summary>

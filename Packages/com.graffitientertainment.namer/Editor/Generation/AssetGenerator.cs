@@ -846,6 +846,8 @@ namespace GraffitiEntertainment.Namer.Editor
             // strength so the runtime decode re-multiplies by exactly what the pack
             // divided with (legacy materials keep the shader's neutral 0 default).
             material.SetFloat("_AoUnmultiplyStrength", inspection.AoUnmultiplyStrength);
+            // Decode-time roughness bias persisted so the runtime decode matches the preview (legacy materials keep the shader's neutral 0 default).
+            material.SetFloat("_RoughnessBias", inspection.RoughnessBias);
             material.SetFloat("_Cutoff", inspection.Cutoff);
 
             if (inspection.EmissionMap != null || IsNonBlack(inspection.EmissionColor))

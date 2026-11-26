@@ -152,6 +152,13 @@ namespace GraffitiEntertainment.Namer.Editor
         /// </summary>
         public Texture2D RoughnessOffsetMap;
 
+        // Decode-time user setting carried to AssetGenerator (persisted onto the
+        // generated material so the runtime decode matches the preview). The
+        // identity-0 inline default (like CavityFloor) keeps every construction path
+        // byte-identical until a caller overrides it — the shipped value arrives via
+        // settings, never SourceInspector.
+        public float RoughnessBias = 0f;
+
         public float Cutoff;
         public float SurfaceType;
 

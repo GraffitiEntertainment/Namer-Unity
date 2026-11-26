@@ -235,6 +235,7 @@ namespace GraffitiEntertainment.Namer.Editor
                     // with the stage off and no authored map, surface B is white and the
                     // divide is the identity whatever the strength.
                     inspection.AoUnmultiplyStrength = settings.AoUnmultiplyStrength;
+                    inspection.RoughnessBias = settings.RoughnessBias;
                     inspection.AoStageEnabled = settings.AoStageEnabled;
                     inspection.AoBlurRadius = settings.AoBlurRadius;
                     inspection.AoStrength = settings.AoStrength;

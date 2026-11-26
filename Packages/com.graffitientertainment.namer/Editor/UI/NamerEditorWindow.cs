@@ -119,6 +119,7 @@ namespace GraffitiEntertainment.Namer.Editor
         private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
         private static readonly int OcclusionStrengthId = Shader.PropertyToID("_OcclusionStrength");
         private static readonly int AoUnmultiplyStrengthId = Shader.PropertyToID("_AoUnmultiplyStrength");
+        private static readonly int RoughnessBiasId = Shader.PropertyToID("_RoughnessBias");
         private static readonly int DbgEnableResidualId = Shader.PropertyToID("_DbgEnableResidual");
         private static readonly int DbgEnableRoughnessId = Shader.PropertyToID("_DbgEnableRoughness");
         private static readonly int DbgEnableAoId = Shader.PropertyToID("_DbgEnableAO");
@@ -224,6 +225,7 @@ namespace GraffitiEntertainment.Namer.Editor
         private string _decompGuardReason;
 
         private float _aoUnmultiplyStrength = 1f;
+        private float _roughnessBias = NamerEditorConstants.DefaultRoughnessBias;
         private float _aoBlurRadius;
         private float _aoStrength = 1f;
         private float _aoContrast = 1f;
@@ -503,6 +505,7 @@ namespace GraffitiEntertainment.Namer.Editor
             _model = SourceInspector.Inspect(_selection);
 
             _aoUnmultiplyStrength = _settings.AoUnmultiplyStrength;
+            _roughnessBias = _settings.RoughnessBias;
             _aoBlurRadius = _settings.AoBlurRadius;
             _aoStrength = _settings.AoStrength;
             _aoContrast = _settings.AoContrast;
@@ -568,6 +571,7 @@ namespace GraffitiEntertainment.Namer.Editor
             _afterPanelState.GeneratedAvailable = true;
             ApplyDebugGates();
             ApplyPreviewPostLook();
+            ApplyRoughnessBias();
         }
 
         private void Tick()
@@ -617,6 +621,7 @@ namespace GraffitiEntertainment.Namer.Editor
                 // so the un-multiply strength passes through unchanged (white surface B
                 // makes the divide an identity whatever the strength).
                 inspection.AoUnmultiplyStrength = _aoUnmultiplyStrength;
+                inspection.RoughnessBias = _roughnessBias;
                 inspection.AoStageEnabled = _aoStageEnabled;
                 inspection.AoBlurRadius = _aoBlurRadius;
                 inspection.AoStrength = _aoStrength;
@@ -748,6 +753,7 @@ namespace GraffitiEntertainment.Namer.Editor
                 // by the same pack-time strength _pipeline.Process just divided with
                 // (set at the top of RecomputePreview), matching the generated .mat.
                 _namerMaterial.SetFloat(AoUnmultiplyStrengthId, inspection.AoUnmultiplyStrength);
+                ApplyRoughnessBias();
 
                 if (inspection.Emissive > 0f)
                 {
@@ -841,6 +847,27 @@ namespace GraffitiEntertainment.Namer.Editor
                 _generatedMaterial.SetFloat(DbgEnableVertexColorId, vertexColor);
                 _generatedMaterial.SetFloat(DbgEnableNormalId, normal);
                 _generatedMaterial.SetFloat(DbgRoughnessNeutralId, roughnessNeutral);
+            }
+        }
+
+        /// <summary>
+        /// Writes the current decode-time roughness bias onto the live preview
+        /// material and (when present) the generated After material, following the
+        /// <see cref="ApplyDebugGates"/> transient no-SetDirty discipline: a
+        /// preview-only write, so the on-disk .mat keeps exactly what Process wrote
+        /// — a post-Process slider drag shows in the After pane until the next
+        /// Process persists it.
+        /// </summary>
+        private void ApplyRoughnessBias()
+        {
+            if (_namerMaterial != null)
+            {
+                _namerMaterial.SetFloat(RoughnessBiasId, _roughnessBias);
+            }
+
+            if (_generatedMaterial != null)
+            {
+                _generatedMaterial.SetFloat(RoughnessBiasId, _roughnessBias);
             }
         }
 
@@ -2245,6 +2272,27 @@ namespace GraffitiEntertainment.Namer.Editor
                         + "which is currently off or skipped for this selection.",
                     MessageType.Info);
                 EditorGUI.indentLevel--;
+            }
+
+            // Decode-time bias: live like the metallic/emissive dip switches, NOT a
+            // debounced recompute like the bake-time sliders above — the uniform
+            // applies the moment the slider moves, so there is no debounce and no
+            // dirty flag here.
+            float newRoughnessBias = EditorGUILayout.Slider(
+                new GUIContent(
+                    "Roughness Bias",
+                    "Decode-time roughness offset applied when the packed surface is sampled — positive = rougher "
+                        + "(softer specular), negative = smoother (sharper specular). Applied live to the preview "
+                        + "and the After pane, and written into the generated material on Process; the packed "
+                        + "surface texture is never modified. 0 (the default) renders byte-identically."),
+                _roughnessBias, NamerEditorConstants.MinRoughnessBias, NamerEditorConstants.MaxRoughnessBias);
+            if (!Mathf.Approximately(newRoughnessBias, _roughnessBias))
+            {
+                _roughnessBias = newRoughnessBias;
+                _settings.RoughnessBias = newRoughnessBias;
+                ApplyRoughnessBias();
+                _afterPanelState.MarkTweaking();
+                Repaint();
             }
 
             EditorGUI.EndDisabledGroup();

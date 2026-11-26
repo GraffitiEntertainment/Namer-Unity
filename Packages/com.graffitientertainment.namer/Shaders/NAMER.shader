@@ -24,6 +24,14 @@ Shader "GraffitiEntertainment.Namer/NAMER"
         // value was persisted) decoding byte-identically to the pre-fix shader.
         _AoUnmultiplyStrength("AO Un-multiply Strength", Range(0.0, 1.0)) = 0.0
 
+        // Decode-time roughness bias: a scalar offset added to the decoded roughness
+        // when the packed surface is sampled — positive = rougher = less specular,
+        // negative = smoother = sharper specular. Default 0 keeps legacy materials
+        // byte-identical, and the packed surface texture is never modified (the bias
+        // is decode-time only). Written live by the processor window and persisted
+        // onto the generated material by the asset generator.
+        _RoughnessBias("Roughness Bias", Range(-0.5, 0.5)) = 0.0
+
         _Cutoff("Alpha Cutoff", Range(0.0, 1.0)) = 0.5
 
         // DIP-02 debug dip-switch gates (hidden — written by the processor window via

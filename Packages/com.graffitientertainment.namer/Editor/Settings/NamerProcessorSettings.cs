@@ -25,6 +25,7 @@ namespace GraffitiEntertainment.Namer.Editor
         private const string CoverageTargetKey = "NamerProcessor.CoverageTarget";
         private const string ResidualResolutionKey = "NamerProcessor.ResidualResolution";
         private const string RoughnessExtractStrengthKey = "NamerProcessor.RoughnessExtractStrength";
+        private const string RoughnessBiasKey = "NamerProcessor.RoughnessBias";
         private const string DipSourceKey = "NamerProcessor.DipSource";
         private const string WriteResidualKey = "NamerProcessor.WriteResidual";
         private const string RoughnessStageEnabledKey = "NamerProcessor.RoughnessStageEnabled";
@@ -160,6 +161,13 @@ namespace GraffitiEntertainment.Namer.Editor
         {
             get { return EditorPrefs.GetFloat(RoughnessExtractStrengthKey, NamerEditorConstants.DefaultRoughnessExtractStrength); }
             set { EditorPrefs.SetFloat(RoughnessExtractStrengthKey, value); }
+        }
+
+        /// <summary>Decode-time roughness bias (positive = rougher = less specular; 0 = neutral). Out-of-range persisted values are clamped to the slider range on read so the window preview and Process always agree.</summary>
+        public float RoughnessBias
+        {
+            get { return Mathf.Clamp(EditorPrefs.GetFloat(RoughnessBiasKey, NamerEditorConstants.DefaultRoughnessBias), NamerEditorConstants.MinRoughnessBias, NamerEditorConstants.MaxRoughnessBias); }
+            set { EditorPrefs.SetFloat(RoughnessBiasKey, value); }
         }
 
         /// <summary>Roughness dip-source popup index (04.2 UI-03; 0 = RemovedDetail default, 1 = SobelEdge).</summary>

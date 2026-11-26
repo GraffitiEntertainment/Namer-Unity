@@ -50,6 +50,15 @@ namespace GraffitiEntertainment.Namer.Editor
         /// enabled (otherwise the scalar roughness is used unchanged).</summary>
         public const float DefaultRoughnessExtractStrength = 0.25f;
 
+        /// <summary>Default decode-time roughness bias (0 = the additive identity — neutral, byte-identical decode).</summary>
+        public const float DefaultRoughnessBias = 0f;
+
+        /// <summary>Minimum decode-time roughness bias (the slider's negative — smoother/sharper specular — end).</summary>
+        public const float MinRoughnessBias = -0.5f;
+
+        /// <summary>Maximum decode-time roughness bias (the slider's positive — rougher/softer specular — end).</summary>
+        public const float MaxRoughnessBias = 0.5f;
+
         /// <summary>Default roughness dip-source popup index (04.2 UI-03; 0 = RemovedDetail default).</summary>
         public const int DefaultDipSource = 0;
 

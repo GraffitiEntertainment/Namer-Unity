@@ -25,6 +25,7 @@ CBUFFER_START(UnityPerMaterial)
     half4  _EmissionColor;
     half   _OcclusionStrength;
     half   _AoUnmultiplyStrength;
+    half   _RoughnessBias;
     half   _Cutoff;
     half   _Surface;
     half   _DbgEnableResidual;
@@ -131,7 +132,12 @@ void InitializeNamerSurfaceData(float2 uv, float4 vertexColor, out SurfaceData s
     // roughness unchanged => byte-identical decode). Applied here (not inside
     // NAMER_DECODE_SURFACE) so the shared macro's signature is unchanged and the Meta-pass
     // call site (which only reads emissive) is untouched.
-    roughness = saturate(roughness + SAMPLE_TEXTURE2D(_RoughnessOffsetMap, sampler_RoughnessOffsetMap, uv).r);
+    // The scalar bias composes additively with the per-pixel offset inside the SAME
+    // saturate (both are additive perturbations of the decoded roughness; one clamp
+    // point avoids double-saturate ordering artifacts). Its default 0 is the additive
+    // identity => byte-identical decode. It lands BEFORE the _DbgEnableRoughness gate
+    // so the debug bisect compares neutral vs. effective (biased) roughness.
+    roughness = saturate(roughness + SAMPLE_TEXTURE2D(_RoughnessOffsetMap, sampler_RoughnessOffsetMap, uv).r + _RoughnessBias);
     // DIP-02 roughness gate: 1.0 keeps the decoded roughness, 0 neutralizes to
     // _DbgRoughnessNeutral. The existing smoothness recompute on the next line follows.
     roughness = lerp(_DbgRoughnessNeutral, roughness, _DbgEnableRoughness);

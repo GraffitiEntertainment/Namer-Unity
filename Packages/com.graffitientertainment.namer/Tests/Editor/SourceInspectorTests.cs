@@ -11,8 +11,8 @@ namespace GraffitiEntertainment.Namer.Tests
     /// <summary>
     /// INSP-01..04 EditMode coverage for <see cref="SourceInspector"/>: selection
     /// resolution (Material / scene GameObject / prefab asset / folder / Standard),
-    /// URP Lit map discovery, scalar fallbacks, neutral defaults, dedupe, and
-    /// source-asset immutability.
+    /// URP Lit map discovery, scalar fallbacks, neutral defaults, dedupe,
+    /// source-asset immutability, and the gltfast glTF material dialect.
     /// </summary>
     public class SourceInspectorTests
     {
@@ -160,6 +160,19 @@ namespace GraffitiEntertainment.Namer.Tests
             }
 
             return count;
+        }
+
+        private static bool HasWarning(NamerMaterialInspection inspection, string fragment)
+        {
+            foreach (string warning in inspection.Warnings)
+            {
+                if (warning.Contains(fragment))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // -- INSP-04: neutral defaults ----------------------------------------
@@ -328,6 +341,94 @@ namespace GraffitiEntertainment.Namer.Tests
             finally
             {
                 Destroy(material, mainTex, metallicGlossMap);
+            }
+        }
+
+        // -- glTF dialect (gltfast glTF/PbrMetallicRoughness) ------------------
+
+        [Test]
+        public void Gltf_RecordsMapsScalarsAndDialect()
+        {
+            Shader shader = Shader.Find("glTF/PbrMetallicRoughness");
+            Assert.IsNotNull(shader,
+                "glTF/PbrMetallicRoughness shader not found — the project depends on com.unity.cloud.gltfast");
+
+            Material material = new Material(shader);
+            Texture2D baseMap = new Texture2D(1, 1, TextureFormat.RGBA32, false, true);
+            Texture2D metallicRoughnessMap = new Texture2D(1, 1, TextureFormat.RGBA32, false, true);
+            Texture2D normalMap = new Texture2D(1, 1, TextureFormat.RGBA32, false, true);
+            Texture2D occlusionMap = new Texture2D(1, 1, TextureFormat.RGBA32, false, true);
+            Texture2D emissiveMap = new Texture2D(1, 1, TextureFormat.RGBA32, false, true);
+            try
+            {
+                material.SetTexture("baseColorTexture", baseMap);
+                material.SetTexture("metallicRoughnessTexture", metallicRoughnessMap);
+                material.SetTexture("normalTexture", normalMap);
+                material.SetTexture("occlusionTexture", occlusionMap);
+                material.SetTexture("emissiveTexture", emissiveMap);
+                material.SetFloat("metallicFactor", 0.7f);
+                material.SetFloat("roughnessFactor", 0.25f);
+                material.SetFloat("occlusionTexture_strength", 0.6f);
+                material.SetFloat("normalTexture_scale", 1.5f);
+                material.SetFloat("alphaCutoff", 0.35f);
+                material.SetColor("baseColorFactor", new Color(0.5f, 0.5f, 0.5f, 1f));
+                material.SetColor("emissiveFactor", new Color(1f, 0.5f, 0f, 1f));
+
+                NamerSourceModel model = SourceInspector.Inspect(material);
+
+                Assert.AreEqual(1, model.Materials.Count);
+                NamerMaterialInspection i = model.Materials[0];
+                Assert.AreSame(baseMap, i.BaseMap, "baseColorTexture must map to BaseMap");
+                Assert.AreSame(metallicRoughnessMap, i.MetallicGlossMap, "metallicRoughnessTexture must map to MetallicGlossMap");
+                Assert.AreSame(normalMap, i.NormalMap, "normalTexture must map to NormalMap");
+                Assert.AreSame(occlusionMap, i.OcclusionMap, "occlusionTexture must map to OcclusionMap");
+                Assert.AreSame(emissiveMap, i.EmissionMap, "emissiveTexture must map to EmissionMap");
+                Assert.AreEqual(0.7, (double)i.Metallic, 1e-6, "metallicFactor must map to Metallic");
+                Assert.AreEqual(1.0, (double)i.Smoothness, 1e-6,
+                    "an MR map present makes Smoothness the identity 1 — the kernel map path multiplies alpha by the scalar");
+                Assert.AreEqual(0.6, (double)i.OcclusionStrength, 1e-6);
+                Assert.AreEqual(1.5, (double)i.BumpScale, 1e-6);
+                Assert.AreEqual(0.35, (double)i.Cutoff, 1e-6);
+                Assert.AreEqual(0.5, (double)i.BaseColor.r, 1e-6);
+                Assert.AreEqual(0.5, (double)i.BaseColor.g, 1e-6);
+                Assert.AreEqual(0.5, (double)i.BaseColor.b, 1e-6);
+                Assert.AreEqual(1.0, (double)i.EmissionColor.r, 1e-6);
+                Assert.AreEqual(0.5, (double)i.EmissionColor.g, 1e-6);
+                Assert.AreEqual(0.0, (double)i.EmissionColor.b, 1e-6);
+                Assert.AreEqual(NamerMaterialDialect.Gltf, i.Dialect);
+                Assert.IsFalse(HasWarning(i, "No PBR maps"), "assigned maps must not raise the no-maps warning");
+                Assert.IsFalse(HasWarning(i, "Unsupported shader"), "the glTF dialect is a supported shader");
+            }
+            finally
+            {
+                Destroy(material, baseMap, metallicRoughnessMap, normalMap, occlusionMap, emissiveMap);
+            }
+        }
+
+        [Test]
+        public void Gltf_NoMap_FallbacksUseGltfDefaults()
+        {
+            Shader shader = Shader.Find("glTF/PbrMetallicRoughness");
+            Assert.IsNotNull(shader,
+                "glTF/PbrMetallicRoughness shader not found — the project depends on com.unity.cloud.gltfast");
+
+            Material material = new Material(shader);
+            try
+            {
+                NamerSourceModel model = SourceInspector.Inspect(material);
+
+                Assert.AreEqual(1, model.Materials.Count);
+                NamerMaterialInspection i = model.Materials[0];
+
+                // glTF defaults are metallic 1 / roughness 1 — NOT Unity's 0 / 0.5.
+                Assert.AreEqual(1.0, (double)i.Metallic, 1e-6);
+                Assert.AreEqual(0.0, (double)i.Smoothness, 1e-6);
+                Assert.AreEqual(1.0, (double)i.Roughness, 1e-6);
+                Assert.IsTrue(HasWarning(i, "No PBR maps"), "a bare glTF material has no maps — the D-07 notice must fire");
+            }
+            finally
+            {
+                Destroy(material);
             }
         }
 

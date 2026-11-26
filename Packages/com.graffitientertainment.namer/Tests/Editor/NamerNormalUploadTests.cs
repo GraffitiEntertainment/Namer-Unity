@@ -1,6 +1,8 @@
 using System.Collections.Generic;
+using GraffitiEntertainment.Namer.Core;
 using GraffitiEntertainment.Namer.Editor;
 using NUnit.Framework;
+using Unity.Mathematics;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
@@ -102,6 +104,47 @@ namespace GraffitiEntertainment.Namer.Tests
                     "raw upload must copy G verbatim");
                 Assert.AreEqual(authored.x, got.a, 1f / 255f,
                     "raw upload must keep the normal X in alpha verbatim");
+            }
+        }
+
+        /// <summary>
+        /// GPU-free composite-format parity (q7g, plan normal_derivation): a
+        /// gltfast-authored normal texel — plain RGB, n.xy = texel.xy * 2 - 1 per
+        /// gltfast's NormalInTangentSpace in both the Built-In and ShaderGraph
+        /// variants, no Y flip — survives the NAMER composite (RawCopy
+        /// _UNPACK_NORMAL upload, then <see cref="NamerFormat.PackSurface"/> ->
+        /// <see cref="NamerFormat.UnpackSurface"/>) as the SAME tangent-space
+        /// normal, with zero normal-path shader changes. The upload stores
+        /// g_up = 1 - g_src and r_up = r (alpha is 1 for plain RGB); the NAMER
+        /// decode un-flips green (n.y = 1 - p.y * S), so the net decoded n.y
+        /// = 2*g_src - 1 == gltfast's n.y, and n.x = 2*r - 1 == gltfast's n.x.
+        /// This test pins that derived contract: if it ever goes RED, one of the
+        /// derivation's premises is wrong — re-derive, do not weaken the test.
+        /// </summary>
+        [Test]
+        public void Upload_UnpackNormal_GltfTexel_DecodesToGltfastTangentNormal()
+        {
+            for (int i = 0; i < AuthoredTexels.Length; i++)
+            {
+                Vector3 texel = AuthoredTexels[i];
+
+                // The _UNPACK_NORMAL output for a plain-RGB gltfast normal texel:
+                // X in R, green normalized into the DirectX texel (1 - y), Z rebuilt
+                // on the unit shell (AuthoredTexels are unit-shell texels).
+                float3 uploadTexel = new float3(texel.x, 1f - texel.y, texel.z);
+
+                float4 packed = NamerFormat.PackSurface(uploadTexel, 1f, 0f, 0f, 0.5f);
+                NamerFormat.UnpackSurface(packed, out float3 normal, out _, out _, out _, out _);
+
+                // gltfast's formula: n.xy = texel.xy * 2 - 1, z rebuilt from the
+                // unit shell — the Phase-1 oracle style with dot >= 1 - 1e-3.
+                float nx = 2f * texel.x - 1f;
+                float ny = 2f * texel.y - 1f;
+                float nz = Mathf.Sqrt(1f - nx * nx - ny * ny);
+                float3 expected = math.normalize(new float3(nx, ny, nz));
+
+                Assert.GreaterOrEqual(math.dot(normal, expected), 1f - 1e-3f,
+                    "texel " + i + ": the composite decode must return gltfast's tangent-space normal");
             }
         }
 

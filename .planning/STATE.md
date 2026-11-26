@@ -4,8 +4,8 @@ milestone: v1.0
 milestone_name: milestone
 status: executing
 stopped_at: Completed 05.3-06-PLAN.md
-last_updated: "2026-10-01T20:30:00.000Z"
-last_activity: 2026-10-01
+last_updated: "2026-11-25T02:45:00.000Z"
+last_activity: 2026-11-25
 progress:
   total_phases: 12
   completed_phases: 11
@@ -28,7 +28,7 @@ See: .planning/PROJECT.md (updated 2026-08-25)
 Phase: 05.3 (reference-decomposition-merged-style-asset) — EXECUTING
 Plan: 6 of 6
 Status: All plans complete — phase-end gates next (code review, UAT, regression, drift, verification)
-Last activity: 2026-10-01
+Last activity: 2026-11-25 - Completed quick task 261125-p9: preview pane circumradius anchor + zoom-about-center
 
 Progress: [██████████] 100%
 
@@ -280,6 +280,7 @@ None yet.
 | 260926-lqr | Hue-preserving post look redesign in NamerStylePostFit.cs: fitted WB Temperature/Tint clamped ±15 (kFittedWhiteBalanceLimit), Saturation floored at 0, R/G/B curves identity diagonals (master-only histogram fit), dual-start SolveWhiteBalance (21-point step-10 grid seed escapes the non-unimodal stall basin); NamerStylePostFitTests 13 tests — live 13/13 targeted, 298/299 full (1 pre-existing AO drift); rides the fit-look-rails degenerate-source guard (debug set in 8839042) | 2026-09-26 | 5db4179 | [260926-lqr-hue-preserving-post-look-redesign-in-nam](./quick/260926-lqr-hue-preserving-post-look-redesign-in-nam/) |
 | 260926-mtv | Albedo preview quad centers on the VISIBLE scroll band (scroll.x + viewWidth/2, not content-width row center) and clips via identity-default _UvRect shader sub-rect window; pure geometry seam NamerEditorWindow.ComputeAlbedoPreviewGeometry + 4 headless tests; post-execution fixes: uvRect bottom-origin (probe-verified) and Repaint-gated scroll-view rect capture (GetLastRect returns degenerate 1x1 during Layout — probe-verified root cause of the user-reported invisible preview); NamerEditorWindowSmokeTests 12/12 targeted after fix, 301/303 full (2 pre-existing: AO drift + AO-pref isolation) | 2026-09-26 | d26004a | [260926-mtv-albedo-preview-view-band-centering](./quick/260926-mtv-albedo-preview-view-band-centering/) |
 | 260928-lm5 | Material-inspector reference rows in NamerPostLookEditor.DrawReferenceSlots: "Reference Texture #N" label left + square 64px thumbnail ObjectField (file-private kThumbnailSize, 5.1 sibling convention) right per the 2026-09-28 user amendment superseding the 2026-09-27 no-thumbnail call; EndHorizontal before the continue-guard so the horizontal group always closes; assign/undo/SetDirty/RaiseChanged write block byte-identical; grep gates pass, live-editor visual/compile verification orchestrator-owned | 2026-09-28 | 693a85d | [260928-lm5-reference-image-rows-material-inspector-](./quick/260928-lm5-reference-image-rows-material-inspector-/) |
+| 261125-p9 | NAMER preview pane alignment: anchor each pane's object from the yaw circumradius sqrt(ext.x²+ext.z²) (renamed _framedYawCircumradius; was neutral-AABB extents.x "standard view") so yaw orbit never sweeps the silhouette across the divider; PaneAnchorWorld zoom-proportional (clamp(zoomScale)·circumradius + InnerMargin term, both ∝ orthoSize) so zoom scales each object about its own screen-space center — supersedes the inner-edge-pin-under-zoom contract; horizFit fits the circumradius, vertFit stays extents.y; 3 rewritten + 1 new spec test with hand-derived constants; bundled-Roslyn compile 0 err/0 warn (both assemblies); EditMode run deferred (no live relay, project lock held) | 2026-11-25 | 01838b9 | [261125-p9-fix-preview-alignment-x-diameter](./quick/261125-p9-fix-preview-alignment-x-diameter/) |
 
 ## Deferred Items
 

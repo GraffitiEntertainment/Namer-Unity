@@ -245,6 +245,70 @@ namespace GraffitiEntertainment.Namer.Tests
         }
 
         /// <summary>
+        /// Pins the post-fix pair-seam contract: both pair readers
+        /// (<c>AssetGenerator.ReadBackPairSync</c> / <c>ReadBackPairAsync</c>)
+        /// return OWNED managed bytes harvested inside the continuation window (the
+        /// probe r17 platform contract cited by
+        /// <see cref="RequestReadbackAsync_MatchesSyncReadbackBytes"/>), and the
+        /// async twin's bytes are byte-identical to the blocking twin's for both
+        /// tuple elements. The two targets carry distinct content so a
+        /// swapped-tuple regression cannot pass. The end-to-end
+        /// <see cref="ProcessAsync_ProducesByteIdenticalTexturesToProcess"/>
+        /// exercises this seam through <c>GenerateAsync</c>.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator ReadBackPairAsync_ReturnsOwnedBytesMatchingBlockingPair()
+        {
+            if (!ComputeAvailable)
+            {
+                Assert.Ignore("[NAMER] compute/async-readback unavailable — skipping GPU equivalence test (D-15: Metal is the verified target).");
+                yield break;
+            }
+
+            const int size = 64;
+            const int bytesPerRgba32Texel = 4;
+            RenderTexture rtA = CreateGradientBase(size, size);
+            RenderTexture rtB = UploadBase(size, size, (x, y) =>
+            {
+                float v = x / (float)(size - 1);
+                return new Color(1f - v, v, 0.25f, 1f);
+            });
+            try
+            {
+                Task<(byte[] surface, byte[] encodedBase)> asyncTask =
+                    AssetGenerator.ReadBackPairAsync(rtA, rtB);
+                while (!asyncTask.IsCompleted)
+                {
+                    yield return null;
+                }
+
+                Assert.IsFalse(asyncTask.IsFaulted, "ReadBackPairAsync must not fault: " + asyncTask.Exception);
+                (byte[] asyncSurface, byte[] asyncBase) = asyncTask.Result;
+
+                var syncPair = AssetGenerator.ReadBackPairSync(rtA, rtB);
+                (byte[] syncSurface, byte[] syncBase) = syncPair.Result;
+
+                CollectionAssert.AreEqual(syncSurface, asyncSurface,
+                    "pair seam contract: the async surface bytes must be identical to the blocking pair's owned surface bytes");
+                CollectionAssert.AreEqual(syncBase, asyncBase,
+                    "pair seam contract: the async encoded-base bytes must be identical to the blocking pair's owned base bytes");
+                Assert.AreEqual(size * size * bytesPerRgba32Texel, asyncSurface.Length,
+                    "the owned surface byte array must cover every RGBA32 texel");
+                Assert.AreEqual(size * size * bytesPerRgba32Texel, asyncBase.Length,
+                    "the owned encoded-base byte array must cover every RGBA32 texel");
+            }
+            finally
+            {
+                rtA.Release();
+                Object.DestroyImmediate(rtA);
+                rtB.Release();
+                Object.DestroyImmediate(rtB);
+            }
+
+            yield return null;
+        }
+
+        /// <summary>
         /// End-to-end equivalence through the full seam chain (projection RunAsync +
         /// ReadBackBaseAsync + FitOnWorkerAsync + GenerateResidualAsync + AO bake
         /// BakeAndUploadAsync + GenerateAsync readback pair): reprocessing the same

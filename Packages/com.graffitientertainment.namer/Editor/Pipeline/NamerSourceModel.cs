@@ -44,7 +44,9 @@ namespace GraffitiEntertainment.Namer.Editor
     /// 02-02 (compute pipeline) and 03-01 (asset generation) consume.
     ///
     /// Field derivations (kept here so consumers read one contract):
-    ///   Roughness           = 1 - Smoothness (D-05)
+    ///   Roughness           = 1 - Smoothness (D-05); glTF dialect exception: the
+    ///                         authored roughnessFactor directly (ReadGltf), while
+    ///                         Smoothness remains the kernel map multiplier
     ///   Emissive            = max(EmissionColor.r, .g, .b) when emission is present
     ///                         (an emission map exists OR _EmissionColor is non-black),
     ///                         else 0
@@ -141,16 +143,6 @@ namespace GraffitiEntertainment.Namer.Editor
         // (RemovedDetail = 0 is the default; SobelEdge = 1 the fallback alternate).
         public float RoughnessExtractStrength;
         public NamerDipSource DipSource = NamerDipSource.RemovedDetail;
-
-        /// <summary>
-        /// D-06 optional per-material roughness-offset input (null default = no offset). A
-        /// user-assigned <see cref="Texture2D"/> (no generated path, so no
-        /// <c>AssetDatabase.LoadAssetAtPath</c>) surfaced as the shader's "Roughness Offset"
-        /// slot; <see cref="AssetGenerator.WriteMaterial"/> rebinds it when non-null. The
-        /// shader's neutral <c>"black" {}</c> default means an unassigned slot decodes
-        /// identically.
-        /// </summary>
-        public Texture2D RoughnessOffsetMap;
 
         // Decode-time user setting carried to AssetGenerator (persisted onto the
         // generated material so the runtime decode matches the preview). The

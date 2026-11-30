@@ -458,6 +458,12 @@ namespace GraffitiEntertainment.Namer.Editor
         /// missing properties (unlit / specular-glossiness variants) degrades to the
         /// neutral defaults instead of throwing.
         ///
+        /// <see cref="NamerMaterialInspection.Roughness"/> carries the authored
+        /// roughnessFactor directly on both the map and no-map paths;
+        /// <see cref="NamerMaterialInspection.Smoothness"/> stays the kernel map
+        /// multiplier, and FinalizeInspection does not recompute Roughness for this
+        /// dialect.
+        ///
         /// Known limitation: transparent / alpha-tested glTF materials
         /// (<c>_ALPHABLEND_ON</c> / <c>_ALPHATEST_ON</c>) stay an opaque surface —
         /// SurfaceType keeps the 0f prelude default and AssetGenerator's
@@ -482,6 +488,12 @@ namespace GraffitiEntertainment.Namer.Editor
             // (1 - g*f) form for f != 1 is disclosed below. Without a map, the
             // no-map kernel path consumes the scalar directly: smoothness = 1 - f.
             result.Smoothness = result.MetallicGlossMap != null ? 1f : 1f - roughnessFactor;
+            // The glTF dialect's Roughness is the authored factor on BOTH paths — it
+            // feeds the DIP-02 roughness-off neutral (NamerEditorWindow reads it into
+            // _DbgRoughnessNeutral), the no-map `_Roughness` kernel scalar, and the
+            // removed-detail transfer anchor — while Smoothness above stays the kernel
+            // map multiplier.
+            result.Roughness = roughnessFactor;
             result.SmoothnessTextureChannel = 0;
 
             result.OcclusionMap = TryGetTexture(material, "occlusionTexture");
@@ -528,7 +540,14 @@ namespace GraffitiEntertainment.Namer.Editor
 
         private static void FinalizeInspection(NamerMaterialInspection result)
         {
-            result.Roughness = 1f - result.Smoothness;
+            // The glTF reader owns Roughness (the authored roughnessFactor);
+            // recomputing 1 - Smoothness here zeroed the map path (Smoothness is the
+            // identity multiplier 1) and made the roughness-off DIP neutral
+            // mirror-glossy instead of the authored factor.
+            if (result.Dialect != NamerMaterialDialect.Gltf)
+            {
+                result.Roughness = 1f - result.Smoothness;
+            }
 
             // Per-map sRGB metadata (WR-04). The compute kernels consume normal / AO /
             // metallicGloss maps as raw texel data — only the base map is ever sRGB

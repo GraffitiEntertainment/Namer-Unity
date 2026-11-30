@@ -4,10 +4,6 @@ Shader "GraffitiEntertainment.Namer/NamerChannelView"
     {
         [NoScaleOffset] _SurfaceMap("Surface (Packed)", 2D) = "white" {}
         [NoScaleOffset] _BaseResidualMap("Base/Residual", 2D) = "white" {}
-        // D-06: NamerSurface.hlsl declares this texture; keep the channel-view
-        // material's layout complete + neutral ("black" {} => .r == 0). Not sampled
-        // by ChannelFrag.
-        [HideInInspector] _RoughnessOffsetMap("Roughness Offset", 2D) = "black" {}
 
         _Channel("Channel", Float) = 0
         _OcclusionStrength("Occlusion Strength", Range(0.0, 1.0)) = 1.0

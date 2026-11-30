@@ -386,6 +386,9 @@ namespace GraffitiEntertainment.Namer.Tests
                 Assert.AreEqual(0.7, (double)i.Metallic, 1e-6, "metallicFactor must map to Metallic");
                 Assert.AreEqual(1.0, (double)i.Smoothness, 1e-6,
                     "an MR map present makes Smoothness the identity 1 — the kernel map path multiplies alpha by the scalar");
+                Assert.AreEqual(0.25, (double)i.Roughness, 1e-6,
+                    "the DIP-02 roughness-off neutral must be the authored roughnessFactor even on the "
+                    + "MR-map path — map-multiplier Smoothness 1 must not zero it via 1 - Smoothness (261129-c5e)");
                 Assert.AreEqual(0.6, (double)i.OcclusionStrength, 1e-6);
                 Assert.AreEqual(1.5, (double)i.BumpScale, 1e-6);
                 Assert.AreEqual(0.35, (double)i.Cutoff, 1e-6);

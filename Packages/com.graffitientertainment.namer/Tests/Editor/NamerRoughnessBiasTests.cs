@@ -43,8 +43,7 @@ namespace GraffitiEntertainment.Namer.Tests
         /// A freshly created NAMER material must read _RoughnessBias as exactly 0 —
         /// the additive identity of the decode compose — so legacy materials that
         /// never persisted the value render exactly as they do today, mirroring the
-        /// neutral-default pattern of the _DbgEnable* gates and the "black" {}
-        /// _RoughnessOffsetMap default.
+        /// neutral-default pattern of the _DbgEnable* gates.
         /// </summary>
         [Test]
         public void ShaderRoughnessBias_DefaultsToNeutralZero()

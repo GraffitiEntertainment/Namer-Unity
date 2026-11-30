@@ -13,16 +13,15 @@ using UnityEngine.TestTools;
 namespace GraffitiEntertainment.Namer.Tests
 {
     /// <summary>
-    /// Phase 04.1 plan 03 acceptance tests (the one-texture Neo outcome + the D-06
-    /// roughness-offset escape hatch). Proves: (1) an extraction-processed asset whose
-    /// projection collapses the residual leaves <c>_BaseResidualMap</c> UNBOUND (one
-    /// surface PNG + vertex-colored mesh, no residual EXR) while the Base PNG is still
-    /// written (D-06/D-14 switch-back); (2) the D-06 <c>_RoughnessOffsetMap</c> is neutral
-    /// when unset (the shader <c>"black" {}</c> default samples <c>.r == 0</c>, so decode is
-    /// byte-identical); (3) genuine albedo detail still requires a residual (D-13 honest
-    /// gate — never assumed); and (4) the positive D-06 binding path rebinds the offset
-    /// texture when the inspection field is non-null. GPU paths are capability-gated
-    /// (D-15) and skip with an explicit report when compute/async-readback is unavailable.
+    /// Phase 04.1 plan 03 acceptance tests (the one-texture Neo outcome). Proves:
+    /// (1) an extraction-processed asset whose projection collapses the residual leaves
+    /// <c>_BaseResidualMap</c> UNBOUND (one surface PNG + vertex-colored mesh, no residual
+    /// EXR) while the Base PNG is still written (D-06/D-14 switch-back); and (2) genuine
+    /// albedo detail still requires a residual (D-13 honest gate — never assumed). The
+    /// vestigial D-06 <c>_RoughnessOffsetMap</c> was removed entirely (261129-c5e) — no
+    /// production path ever assigned the inspection field — and its removal is pinned by
+    /// the test below. GPU paths are capability-gated (D-15) and skip with an explicit
+    /// report when compute/async-readback is unavailable.
     /// </summary>
     public class NamerOneTextureTests
     {
@@ -121,48 +120,36 @@ namespace GraffitiEntertainment.Namer.Tests
         }
 
         // --------------------------------------------------------------------
-        // 2. D-06 neutral-when-unset: "black" {} default => .r == 0 => identical decode.
+        // 2. 261129-c5e removal pin: the vestigial _RoughnessOffsetMap is gone.
         // --------------------------------------------------------------------
 
-        [UnityTest]
-        public IEnumerator RoughnessOffset_Unset_DecodesIdentical()
+        [Test]
+        public void RoughnessOffsetMap_Removed_FromShaderAndMaterial()
         {
-            if (!ComputeAvailable)
-            {
-                Assert.Ignore("[NAMER] compute/async-readback unavailable — skipping D-06 neutrality test (D-15).");
-                yield break;
-            }
+            Shader namer = Shader.Find("GraffitiEntertainment.Namer/NAMER");
+            Assert.IsNotNull(namer, "NAMER shader must load");
+            Shader channelView = Shader.Find("GraffitiEntertainment.Namer/NamerChannelView");
+            Assert.IsNotNull(channelView, "NamerChannelView shader must load");
+            Shader debugView = Shader.Find("GraffitiEntertainment.Namer/NamerDebugView");
+            Assert.IsNotNull(debugView, "NamerDebugView shader must load");
 
-            Shader shader = Shader.Find("GraffitiEntertainment.Namer/NAMER");
-            Assert.IsNotNull(shader, "NAMER shader must load");
-            Assert.IsTrue(shader.FindPropertyIndex("_RoughnessOffsetMap") >= 0,
-                "NAMER shader must declare the _RoughnessOffsetMap property");
+            Assert.IsTrue(namer.FindPropertyIndex("_RoughnessOffsetMap") < 0,
+                "the vestigial _RoughnessOffsetMap must stay removed from the NAMER shader — nothing samples it");
+            Assert.IsTrue(channelView.FindPropertyIndex("_RoughnessOffsetMap") < 0,
+                "the vestigial _RoughnessOffsetMap must stay removed from NamerChannelView — nothing samples it");
+            Assert.IsTrue(debugView.FindPropertyIndex("_RoughnessOffsetMap") < 0,
+                "the vestigial _RoughnessOffsetMap must stay removed from NamerDebugView — nothing samples it");
 
-            Material material = new Material(shader);
+            Material material = new Material(namer);
             try
             {
-                Assert.IsTrue(material.HasProperty("_RoughnessOffsetMap"),
-                    "material must expose the _RoughnessOffsetMap property");
-                Assert.IsNull(material.GetTexture("_RoughnessOffsetMap"),
-                    "an unset offset slot must read back null (unbound)");
-
-                // The shader's "black" {} default samples .r == 0, so the additive offset
-                // saturate(roughness + offset.r) == roughness == (a & 0x3F) / 63 for every
-                // packed roughness value — byte-identical to the pre-04.1 decode (D-06 A3).
-                // A "white" {} default would sample .r == 1 and saturate every unset
-                // material's roughness to 1.0 (non-neutral). Pin the DECLARED default so a
-                // {} default regression fails here instead of silently passing (WR-05).
-                int offsetPropertyIndex = shader.FindPropertyIndex("_RoughnessOffsetMap");
-                Assert.AreEqual("black", shader.GetPropertyTextureDefaultName(offsetPropertyIndex),
-                    "the _RoughnessOffsetMap texture default must be black — any other default "
-                    + "makes every unset material decode non-neutral roughness (D-06 A3)");
+                Assert.IsFalse(material.HasProperty("_RoughnessOffsetMap"),
+                    "a freshly generated NAMER material must not carry the removed _RoughnessOffsetMap property");
             }
             finally
             {
                 UnityEngine.Object.DestroyImmediate(material);
             }
-
-            yield return null;
         }
 
         // --------------------------------------------------------------------
@@ -235,114 +222,8 @@ namespace GraffitiEntertainment.Namer.Tests
         }
 
         // --------------------------------------------------------------------
-        // 4. D-06 positive binding: set offset rebinds; null leaves it unbound.
-        // --------------------------------------------------------------------
-
-        [UnityTest]
-        public IEnumerator RoughnessOffset_Set_BindsMaterialTexture()
-        {
-            if (!ComputeAvailable)
-            {
-                Assert.Ignore("[NAMER] compute/async-readback unavailable — skipping GPU D-06 binding test (D-15).");
-                yield break;
-            }
-
-            EnsureTempFolder();
-            PrefsSnapshot prefs = CapturePrefs();
-            NamerComputePipeline pipeline = new NamerComputePipeline();
-            AssetGenerator generator = new AssetGenerator();
-            Texture2D baseMap = new Texture2D(WorkingSize, WorkingSize, TextureFormat.RGBA32, false, true);
-            Shader shader = Shader.Find("GraffitiEntertainment.Namer/NAMER");
-            Assert.IsNotNull(shader, "NAMER shader not found");
-            Texture2D offsetTex = CreateImportedOffsetMap(TempFolder + "/RoughnessOffset.png");
-            try
-            {
-                FillSolid(baseMap, new Color(0.5f, 0.5f, 0.5f, 1.0f));
-
-                // Only the path-composition / overwrite fields are read by AssetGenerator.Generate
-                // (the offset is a per-material inspection input, not a settings key — D-06).
-                var settings = new NamerProcessorSettings
-                {
-                    Prefix = "",
-                    Suffix = "",
-                    OverwriteGenerated = false,
-                };
-
-                // Positive: a non-null RoughnessOffsetMap must rebind the generated material's slot.
-                NamerMaterialInspection setInspection = BuildInspection(baseMap);
-                setInspection.Material = new Material(shader) { name = "OffsetSet" };
-                setInspection.RoughnessOffsetMap = offsetTex;
-
-                NamerGeneratedAsset setAsset = Generate(pipeline, generator, setInspection, settings);
-                Material setMaterial = AssetDatabase.LoadAssetAtPath<Material>(setAsset.MaterialPath);
-                Assert.IsNotNull(setMaterial, "generated material must load: " + setAsset.MaterialPath);
-                Assert.IsNotNull(setMaterial.GetTexture("_RoughnessOffsetMap"),
-                    "a non-null inspection offset must bind _RoughnessOffsetMap");
-                Assert.AreEqual(offsetTex, setMaterial.GetTexture("_RoughnessOffsetMap"),
-                    "the bound offset texture must be the assigned texture");
-
-                // Control: a null field must leave _RoughnessOffsetMap unbound ("black" default).
-                NamerMaterialInspection nullInspection = BuildInspection(baseMap);
-                nullInspection.Material = new Material(shader) { name = "OffsetNull" };
-                nullInspection.RoughnessOffsetMap = null;
-
-                NamerGeneratedAsset nullAsset = Generate(pipeline, generator, nullInspection, settings);
-                Material nullMaterial = AssetDatabase.LoadAssetAtPath<Material>(nullAsset.MaterialPath);
-                Assert.IsNotNull(nullMaterial, "control material must load: " + nullAsset.MaterialPath);
-                Assert.IsNull(nullMaterial.GetTexture("_RoughnessOffsetMap"),
-                    "a null inspection offset must leave _RoughnessOffsetMap unbound");
-            }
-            finally
-            {
-                Destroy(baseMap);
-                pipeline.Dispose();
-                RestorePrefs(prefs);
-                AssetDatabase.DeleteAsset(TempFolder);
-            }
-
-            yield return null;
-        }
-
-        // --------------------------------------------------------------------
         // Shared fixtures / helpers
         // --------------------------------------------------------------------
-
-        private static NamerGeneratedAsset Generate(
-            NamerComputePipeline pipeline,
-            AssetGenerator generator,
-            NamerMaterialInspection inspection,
-            NamerProcessorSettings settings)
-        {
-            NamerComputeResult result = pipeline.Process(inspection);
-            try
-            {
-                return generator.Generate(result, inspection, settings, TempFolder + "/", null);
-            }
-            finally
-            {
-                pipeline.ReleaseResult(result);
-            }
-        }
-
-        private static NamerMaterialInspection BuildInspection(Texture2D baseMap)
-        {
-            return new NamerMaterialInspection
-            {
-                BaseMap = baseMap,
-                BaseMapIsSrgb = false,
-                NormalMap = null,
-                OcclusionMap = null,
-                MetallicGlossMap = null,
-                Metallic = 0f,
-                Smoothness = 0f,
-                Roughness = 1f,
-                RoughnessExtractStrength = 0f,
-                DipSource = NamerDipSource.RemovedDetail,
-                Emissive = 0f,
-                AoUnmultiplyStrength = 1f,
-                SmoothnessTextureChannel = 0,
-            };
-        }
 
         /// <summary>Baked-response base: a low-frequency gradient (fittable by vertex colors)
         /// with a baked high-frequency gloss detail (what the Gouraud projection removes).</summary>
@@ -456,19 +337,7 @@ namespace GraffitiEntertainment.Namer.Tests
             }
         }
 
-        private static void FillSolid(Texture2D texture, Color color)
-        {
-            Color[] pixels = new Color[texture.width * texture.height];
-            for (int i = 0; i < pixels.Length; i++)
-            {
-                pixels[i] = color;
-            }
-
-            texture.SetPixels(pixels);
-            texture.Apply(false, false);
-        }
-
-        // -- AssetDatabase fixtures (Tests 1 + 4) ---------------------------
+        // -- AssetDatabase fixtures (Test 1) -------------------------------
 
         private static Mesh CreateQuadMeshAsset(string path)
         {
@@ -505,20 +374,6 @@ namespace GraffitiEntertainment.Namer.Tests
                 }
             }
 
-            source.Apply(false, false);
-            File.WriteAllBytes(path, source.EncodeToPNG());
-            Destroy(source);
-            AssetDatabase.ImportAsset(path);
-            TextureImporter importer = (TextureImporter)AssetImporter.GetAtPath(path);
-            importer.sRGBTexture = false;
-            importer.SaveAndReimport();
-            return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-        }
-
-        private static Texture2D CreateImportedOffsetMap(string path)
-        {
-            Texture2D source = new Texture2D(1, 1, TextureFormat.RGBA32, false, true);
-            source.SetPixel(0, 0, new Color(0.25f, 0f, 0f, 1f));
             source.Apply(false, false);
             File.WriteAllBytes(path, source.EncodeToPNG());
             Destroy(source);

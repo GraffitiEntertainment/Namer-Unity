@@ -54,7 +54,7 @@ namespace GraffitiEntertainment.Namer.Tests
         /// neutral of lerp(1, ao, s)) — materials generated before the processor
         /// persisted the value (and hand-created ones) must decode byte-identically to
         /// the pre-fix shader, mirroring the neutral-default pattern of the _DbgEnable*
-        /// gates and the "black" {} _RoughnessOffsetMap default.
+        /// gates.
         /// </summary>
         [Test]
         public void ShaderAoUnmultiplyStrength_DefaultsToLegacyNeutralZero()

@@ -77,6 +77,9 @@ namespace GraffitiEntertainment.Namer.Editor
         /// <summary>Default metallic-contribution shader gate (DIP-02; true = opt-out, shader unchanged).</summary>
         public const bool DefaultMetallicContributionEnabled = true;
 
+        /// <summary>Default for all seven shaded-view channel gates (x8k; one default, one truth — true = neutral 1.0 gate, render unchanged).</summary>
+        public const bool DefaultChannelGateEnabled = true;
+
         /// <summary>Default emissive-contribution shader gate (DIP-02; true = opt-out, shader unchanged).</summary>
         public const bool DefaultEmissiveContributionEnabled = true;
 

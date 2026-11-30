@@ -29,19 +29,24 @@ Shader "GraffitiEntertainment.Namer/NAMER"
 
         _Cutoff("Alpha Cutoff", Range(0.0, 1.0)) = 0.5
 
-        // DIP-02 debug dip-switch gates (hidden — written by the processor window via
-        // Shader.PropertyToID; the "__"-prefixed display string keeps the default
-        // inspector clean). All neutral-default (1.0) so an untouched material decodes
-        // byte-identically to today; _DbgRoughnessNeutral is the mid-roughness value
-        // used when the roughness input is gated off.
-        [HideInInspector] _DbgEnableResidual("__dbgEnableResidual", Float) = 1.0
-        [HideInInspector] _DbgEnableRoughness("__dbgEnableRoughness", Float) = 1.0
-        [HideInInspector] _DbgEnableAO("__dbgEnableAO", Float) = 1.0
-        [HideInInspector] _DbgEnableMetallic("__dbgEnableMetallic", Float) = 1.0
-        [HideInInspector] _DbgEnableEmissive("__dbgEnableEmissive", Float) = 1.0
-        [HideInInspector] _DbgEnableVertexColor("__dbgEnableVertexColor", Float) = 1.0
-        [HideInInspector] _DbgEnableNormal("__dbgEnableNormal", Float) = 1.0
-        [HideInInspector] _DbgRoughnessNeutral("__dbgRoughnessNeutral", Float) = 0.5
+        // DIP-02 channel gates as first-class runtime material settings: visible,
+        // artist-editable checkboxes in the DEFAULT inspector (keyword-less [Toggle]
+        // — the MaterialToggle drawer writes the 1/0 float and sets NO keyword,
+        // because the gates are float lerps, not shader variants). Defaults stay
+        // neutral (1.0 gates / 0.5 neutral) so untouched materials decode
+        // byte-identically to today; the _Dbg* identifiers are kept for backward
+        // compatibility with already-generated .mats. The processor persists the
+        // current dip-switch state onto the generated material at Process time;
+        // _DbgRoughnessNeutral is the mid-roughness used while the Roughness
+        // toggle is off.
+        [Toggle] _DbgEnableResidual("Residual Color", Float) = 1.0
+        [Toggle] _DbgEnableRoughness("Roughness", Float) = 1.0
+        [Toggle] _DbgEnableAO("Ambient Occlusion", Float) = 1.0
+        [Toggle] _DbgEnableMetallic("Metallic", Float) = 1.0
+        [Toggle] _DbgEnableEmissive("Emissive", Float) = 1.0
+        [Toggle] _DbgEnableVertexColor("Vertex Color", Float) = 1.0
+        [Toggle] _DbgEnableNormal("Normal", Float) = 1.0
+        [Range(0.0, 1.0)] _DbgRoughnessNeutral("Roughness Neutral", Float) = 0.5
 
         // 05.1 D-04 in-shader post-preview uniforms (hidden — written by the
         // processor window via Shader.PropertyToID as ONE full table when the

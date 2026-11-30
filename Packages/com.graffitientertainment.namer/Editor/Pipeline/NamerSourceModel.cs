@@ -151,6 +151,20 @@ namespace GraffitiEntertainment.Namer.Editor
         // settings, never SourceInspector.
         public float RoughnessBias = 0f;
 
+        // Channel gates as runtime material settings (DIP-02 promoted): carried to
+        // AssetGenerator and persisted onto the generated material so the runtime
+        // decode matches the preview's shaded-view toggles. Neutral-1.0 inline
+        // defaults (like RoughnessBias's identity-0) keep every construction path
+        // byte-identical until a caller overrides them — the shipped values arrive
+        // via settings, never SourceInspector.
+        public float DbgEnableResidual = 1f;
+        public float DbgEnableRoughness = 1f;
+        public float DbgEnableAO = 1f;
+        public float DbgEnableMetallic = 1f;
+        public float DbgEnableEmissive = 1f;
+        public float DbgEnableVertexColor = 1f;
+        public float DbgEnableNormal = 1f;
+
         public float Cutoff;
         public float SurfaceType;
 

@@ -243,6 +243,17 @@ namespace GraffitiEntertainment.Namer.Editor
                     inspection.RoughnessExtractStrength = settings.RoughnessStageEnabled ? settings.RoughnessExtractStrength : 0f;
                     inspection.DipSource = (NamerDipSource)settings.DipSource;
 
+                    // x8k channel gates: persisted runtime settings carried onto the
+                    // generated material (metallic/emissive through the settings
+                    // resolvers — the single home of the step-gate AND).
+                    inspection.DbgEnableResidual = settings.DbgResidualEnabled ? 1f : 0f;
+                    inspection.DbgEnableRoughness = settings.DbgRoughnessEnabled ? 1f : 0f;
+                    inspection.DbgEnableAO = settings.DbgAoEnabled ? 1f : 0f;
+                    inspection.DbgEnableMetallic = settings.ResolveMetallicGate();
+                    inspection.DbgEnableEmissive = settings.ResolveEmissiveGate();
+                    inspection.DbgEnableVertexColor = settings.DbgVertexColorEnabled ? 1f : 0f;
+                    inspection.DbgEnableNormal = settings.DbgNormalEnabled ? 1f : 0f;
+
                     // 05-03 D-07/D-08: plumb the attached style asset's bake-side controls
                     // into the inspection (shared with the preview window so the saved bake
                     // and the stylized preview compose identically — phase boundary

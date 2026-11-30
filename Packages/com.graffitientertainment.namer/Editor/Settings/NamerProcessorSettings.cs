@@ -9,6 +9,11 @@ namespace GraffitiEntertainment.Namer.Editor
     /// serialized settings asset (zero asset noise). Setters write through to
     /// <see cref="EditorPrefs"/> immediately; getters read with the locked defaults
     /// from <see cref="NamerEditorConstants"/>.
+    /// The seven shaded-view channel gates (<see cref="DbgResidualEnabled"/> ...
+    /// <see cref="DbgNormalEnabled"/>) persist the same way and reach the generated
+    /// material at Process; <see cref="ResolveMetallicGate"/> and
+    /// <see cref="ResolveEmissiveGate"/> are the single home of the metallic/emissive
+    /// step-gate AND shared by the window preview and that persistence.
     /// </summary>
     public sealed class NamerProcessorSettings
     {
@@ -32,6 +37,13 @@ namespace GraffitiEntertainment.Namer.Editor
         private const string AoStageEnabledKey = "NamerProcessor.AoStageEnabled";
         private const string MetallicContributionEnabledKey = "NamerProcessor.MetallicContributionEnabled";
         private const string EmissiveContributionEnabledKey = "NamerProcessor.EmissiveContributionEnabled";
+        private const string DbgResidualEnabledKey = "NamerProcessor.DbgResidualEnabled";
+        private const string DbgRoughnessEnabledKey = "NamerProcessor.DbgRoughnessEnabled";
+        private const string DbgAoEnabledKey = "NamerProcessor.DbgAoEnabled";
+        private const string DbgMetallicEnabledKey = "NamerProcessor.DbgMetallicEnabled";
+        private const string DbgEmissiveEnabledKey = "NamerProcessor.DbgEmissiveEnabled";
+        private const string DbgVertexColorEnabledKey = "NamerProcessor.DbgVertexColorEnabled";
+        private const string DbgNormalEnabledKey = "NamerProcessor.DbgNormalEnabled";
         private const string FoldoutSourceKey = "NamerProcessor.FoldoutSource";
         private const string FoldoutPreviewKey = "NamerProcessor.FoldoutPreview";
         private const string FoldoutRoughnessExtractionKey = "NamerProcessor.FoldoutRoughnessExtraction";
@@ -133,6 +145,77 @@ namespace GraffitiEntertainment.Namer.Editor
         {
             get { return EditorPrefs.GetBool(EmissiveContributionEnabledKey, NamerEditorConstants.DefaultEmissiveContributionEnabled); }
             set { EditorPrefs.SetBool(EmissiveContributionEnabledKey, value); }
+        }
+
+        /// <summary>Shaded-view residual channel gate; persisted onto the generated material at Process (default ON = neutral 1.0 gate).</summary>
+        public bool DbgResidualEnabled
+        {
+            get { return EditorPrefs.GetBool(DbgResidualEnabledKey, NamerEditorConstants.DefaultChannelGateEnabled); }
+            set { EditorPrefs.SetBool(DbgResidualEnabledKey, value); }
+        }
+
+        /// <summary>Shaded-view roughness channel gate; persisted onto the generated material at Process (default ON = neutral 1.0 gate).</summary>
+        public bool DbgRoughnessEnabled
+        {
+            get { return EditorPrefs.GetBool(DbgRoughnessEnabledKey, NamerEditorConstants.DefaultChannelGateEnabled); }
+            set { EditorPrefs.SetBool(DbgRoughnessEnabledKey, value); }
+        }
+
+        /// <summary>Shaded-view AO channel gate; persisted onto the generated material at Process (default ON = neutral 1.0 gate).</summary>
+        public bool DbgAoEnabled
+        {
+            get { return EditorPrefs.GetBool(DbgAoEnabledKey, NamerEditorConstants.DefaultChannelGateEnabled); }
+            set { EditorPrefs.SetBool(DbgAoEnabledKey, value); }
+        }
+
+        /// <summary>Shaded-view metallic channel gate; persisted onto the generated material at Process (default ON = neutral 1.0 gate).</summary>
+        public bool DbgMetallicEnabled
+        {
+            get { return EditorPrefs.GetBool(DbgMetallicEnabledKey, NamerEditorConstants.DefaultChannelGateEnabled); }
+            set { EditorPrefs.SetBool(DbgMetallicEnabledKey, value); }
+        }
+
+        /// <summary>Shaded-view emissive channel gate; persisted onto the generated material at Process (default ON = neutral 1.0 gate).</summary>
+        public bool DbgEmissiveEnabled
+        {
+            get { return EditorPrefs.GetBool(DbgEmissiveEnabledKey, NamerEditorConstants.DefaultChannelGateEnabled); }
+            set { EditorPrefs.SetBool(DbgEmissiveEnabledKey, value); }
+        }
+
+        /// <summary>Shaded-view vertex-color channel gate; persisted onto the generated material at Process (default ON = neutral 1.0 gate).</summary>
+        public bool DbgVertexColorEnabled
+        {
+            get { return EditorPrefs.GetBool(DbgVertexColorEnabledKey, NamerEditorConstants.DefaultChannelGateEnabled); }
+            set { EditorPrefs.SetBool(DbgVertexColorEnabledKey, value); }
+        }
+
+        /// <summary>Shaded-view normal channel gate; persisted onto the generated material at Process (default ON = neutral 1.0 gate).</summary>
+        public bool DbgNormalEnabled
+        {
+            get { return EditorPrefs.GetBool(DbgNormalEnabledKey, NamerEditorConstants.DefaultChannelGateEnabled); }
+            set { EditorPrefs.SetBool(DbgNormalEnabledKey, value); }
+        }
+
+        /// <summary>
+        /// Resolves the metallic channel-gate float as the AND of the persisted
+        /// metallic step-gate contribution flag and the metallic channel gate — the
+        /// single home of that AND, called by both the window's live preview and
+        /// the processor's material persistence.
+        /// </summary>
+        public float ResolveMetallicGate()
+        {
+            return (MetallicContributionEnabled && DbgMetallicEnabled) ? 1f : 0f;
+        }
+
+        /// <summary>
+        /// Resolves the emissive channel-gate float as the AND of the persisted
+        /// emissive step-gate contribution flag and the emissive channel gate — the
+        /// single home of that AND, called by both the window's live preview and
+        /// the processor's material persistence.
+        /// </summary>
+        public float ResolveEmissiveGate()
+        {
+            return (EmissiveContributionEnabled && DbgEmissiveEnabled) ? 1f : 0f;
         }
 
         /// <summary>Max reconstruction error before a residual is required (D-15; default 0.02).</summary>

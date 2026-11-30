@@ -9,11 +9,16 @@ using UnityEngine.TestTools;
 namespace GraffitiEntertainment.Namer.Tests
 {
     /// <summary>
-    /// DIP-01/DIP-02 debug dip-switch tests. Pins the four persisted step-gate bools
-    /// (EditorPrefs round-trip + fresh defaults) and the shader's neutral-default debug
-    /// gates (seven _DbgEnable* floats default 1.0, _DbgRoughnessNeutral defaults 0.5).
-    /// Mirrors <see cref="NamerUIControlsTests"/> prefs snapshot/restore and
-    /// <see cref="NamerOneTextureTests"/> shader-default patterns.
+    /// DIP-01/DIP-02 dip-switch tests. Pins the four persisted step-gate bools
+    /// (EditorPrefs round-trip + fresh defaults) and the channel gates as persisted
+    /// runtime material settings: seven EditorPrefs-backed gate bools, the
+    /// metallic/emissive step-gate AND resolvers, the visible default-inspector shader
+    /// properties (seven _DbgEnable* floats default 1.0, _DbgRoughnessNeutral a Range
+    /// slider defaulting 0.5), and the generated .mat gate persistence
+    /// (packed-surface bytes gate-independent).
+    /// Mirrors <see cref="NamerUIControlsTests"/> prefs snapshot/restore,
+    /// <see cref="NamerOneTextureTests"/> shader-default patterns, and
+    /// <see cref="NamerRoughnessBiasTests"/> generation-persistence harness.
     /// </summary>
     public class NamerDipSwitchTests
     {

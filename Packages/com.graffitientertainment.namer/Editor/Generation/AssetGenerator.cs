@@ -842,6 +842,21 @@ namespace GraffitiEntertainment.Namer.Editor
             material.SetFloat("_RoughnessBias", inspection.RoughnessBias);
             material.SetFloat("_Cutoff", inspection.Cutoff);
 
+            // Channel gates as runtime settings (x8k): persist the seven shaded-view
+            // gate floats so the generated material matches the processor window's
+            // dip-switch row (legacy materials keep the shader's neutral 1.0 default).
+            material.SetFloat("_DbgEnableResidual", inspection.DbgEnableResidual);
+            material.SetFloat("_DbgEnableRoughness", inspection.DbgEnableRoughness);
+            material.SetFloat("_DbgEnableAO", inspection.DbgEnableAO);
+            material.SetFloat("_DbgEnableMetallic", inspection.DbgEnableMetallic);
+            material.SetFloat("_DbgEnableEmissive", inspection.DbgEnableEmissive);
+            material.SetFloat("_DbgEnableVertexColor", inspection.DbgEnableVertexColor);
+            material.SetFloat("_DbgEnableNormal", inspection.DbgEnableNormal);
+            // The roughness-off neutral is the source material's roughness — the
+            // exact value the preview writes live in the After pane. Render-identical
+            // at the default gate 1 because the neutral is a dead input there.
+            material.SetFloat("_DbgRoughnessNeutral", inspection.Roughness);
+
             if (inspection.EmissionMap != null || IsNonBlack(inspection.EmissionColor))
             {
                 material.SetFloat("_EMISSION", 1f);

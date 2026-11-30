@@ -515,6 +515,13 @@ namespace GraffitiEntertainment.Namer.Editor
             _aoStageEnabled = _settings.AoStageEnabled;
             _metallicContributionEnabled = _settings.MetallicContributionEnabled;
             _emissiveContributionEnabled = _settings.EmissiveContributionEnabled;
+            _dbgResidualEnabled = _settings.DbgResidualEnabled;
+            _dbgRoughnessEnabled = _settings.DbgRoughnessEnabled;
+            _dbgAoEnabled = _settings.DbgAoEnabled;
+            _dbgMetallicEnabled = _settings.DbgMetallicEnabled;
+            _dbgEmissiveEnabled = _settings.DbgEmissiveEnabled;
+            _dbgVertexColorEnabled = _settings.DbgVertexColorEnabled;
+            _dbgNormalEnabled = _settings.DbgNormalEnabled;
             _errorThreshold = _settings.ErrorThreshold;
             _coverageTarget = _settings.CoverageTarget;
             _residualResolution = _settings.ResidualResolution;
@@ -808,19 +815,24 @@ namespace GraffitiEntertainment.Namer.Editor
         }
 
         /// <summary>
-        /// DIP-02: writes the shaded-view debug dip-switch values onto the live preview
-        /// material and (when present) the generated After material. These are transient
-        /// preview toggles — no <c>EditorUtility.SetDirty</c> — so the on-disk generated
-        /// .mat keeps its neutral 1.0 defaults. Metallic/Emissive are additionally ANDed
-        /// with their persisted step-gate contribution flags (shader-only, no pipeline stage).
+        /// DIP-02: writes the shaded-view dip-switch values onto the live preview
+        /// material and (when present) the generated After material. The WRITES are
+        /// still transient — no <c>EditorUtility.SetDirty</c> — following the
+        /// <see cref="ApplyRoughnessBias"/> discipline: a post-Process toggle shows
+        /// in the After pane immediately while the on-disk .mat keeps exactly what
+        /// Process wrote. The toggle STATE, however, is EditorPrefs-persisted (the
+        /// row survives domain reloads) and the next Process writes it onto the
+        /// generated material; the gates are also artist-editable directly on the
+        /// material in the default inspector. Metallic/Emissive resolve through the
+        /// settings resolvers — the single home of the step-gate AND.
         /// </summary>
         private void ApplyDebugGates()
         {
             float residual = _dbgResidualEnabled ? 1f : 0f;
             float roughness = _dbgRoughnessEnabled ? 1f : 0f;
             float ao = _dbgAoEnabled ? 1f : 0f;
-            float metallic = (_metallicContributionEnabled && _dbgMetallicEnabled) ? 1f : 0f;
-            float emissive = (_emissiveContributionEnabled && _dbgEmissiveEnabled) ? 1f : 0f;
+            float metallic = _settings.ResolveMetallicGate();
+            float emissive = _settings.ResolveEmissiveGate();
             float vertexColor = _dbgVertexColorEnabled ? 1f : 0f;
             float normal = _dbgNormalEnabled ? 1f : 0f;
             float roughnessNeutral = PrimaryInspection != null ? PrimaryInspection.Roughness : 0.5f;
@@ -1752,7 +1764,7 @@ namespace GraffitiEntertainment.Namer.Editor
             EditorGUI.EndDisabledGroup();
             DrawChannelPanes();
             EditorGUILayout.LabelField(
-                new GUIContent("Toggles neutralize the matching input in the full shaded After view."),
+                new GUIContent("Toggles neutralize the matching input in the full shaded After view. Toggle state persists and is baked into the generated material at Process."),
                 EditorStyles.miniLabel);
 
             bool newShowTriangles = EditorGUILayout.Toggle(
@@ -1770,8 +1782,10 @@ namespace GraffitiEntertainment.Namer.Editor
 
         /// <summary>
         /// Renders one shaded-view input toggle (DIP-02) from
-        /// <see cref="ShaderInputToggleLabels"/>. On change it writes the gate onto the
-        /// preview materials and repaints — shader-only, no GPU recompute, not persisted.
+        /// <see cref="ShaderInputToggleLabels"/>. On change it persists the toggle
+        /// into the EditorPrefs-backed settings (survives domain reloads; the next
+        /// Process writes it onto the generated material) and writes the gate onto
+        /// the preview materials — shader-only, no GPU recompute.
         /// </summary>
         private void DrawShaderInputToggle(int index, ref bool enabled)
         {
@@ -1784,15 +1798,37 @@ namespace GraffitiEntertainment.Namer.Editor
             bool newValue = EditorGUILayout.ToggleLeft(
                 new GUIContent(ShaderInputToggleLabels[index],
                     "Neutralizes the '" + ShaderInputToggleLabels[index]
-                        + "' input in the full shaded After view (shader-only, no GPU recompute)."),
+                        + "' input in the full shaded After view (shader-only, no GPU recompute; persists across reloads and is written onto the generated material at Process)."),
                 enabled,
                 GUILayout.Width(kDebugColumnWidth));
             if (newValue != enabled)
             {
                 enabled = newValue;
+                PersistShaderInputToggle(index, newValue);
                 ApplyDebugGates();
                 ApplyPreviewPostLook();
                 Repaint();
+            }
+        }
+
+        /// <summary>
+        /// Persists one shaded-view gate toggle (DIP-02) into the EditorPrefs-backed
+        /// settings so the dip-switch row survives domain reloads and the next
+        /// Process writes it onto the generated material. Indices are parallel to
+        /// <see cref="ShaderInputToggleLabels"/> (0-6 = Residual, Roughness, AO,
+        /// Metallic, Emissive, Vertex Color, Normal).
+        /// </summary>
+        private void PersistShaderInputToggle(int index, bool value)
+        {
+            switch (index)
+            {
+                case 0: _settings.DbgResidualEnabled = value; break;
+                case 1: _settings.DbgRoughnessEnabled = value; break;
+                case 2: _settings.DbgAoEnabled = value; break;
+                case 3: _settings.DbgMetallicEnabled = value; break;
+                case 4: _settings.DbgEmissiveEnabled = value; break;
+                case 5: _settings.DbgVertexColorEnabled = value; break;
+                case 6: _settings.DbgNormalEnabled = value; break;
             }
         }
 

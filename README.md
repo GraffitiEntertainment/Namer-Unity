@@ -25,6 +25,20 @@ This repo is the Unity-native implementation of that format: a Unity Package Man
 
 Full documentation of every window section, slider, and toggle: **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)**.
 
+## Mesh LODs
+
+Open **Tools > NAMER > Mesh LODs** or click **Mesh LODs** in the Processor. Drag a scene root into the panel or click **Use selection**. The window stays on that object while you browse materials. You can also choose **Edit with NAMER** from the context menu on a Unity LOD Group.
+
+For a new group, click **Install GE LOD Generator** once per project. Unity Package Manager resolves the generator's package folder from [GitHub](https://github.com/GraffitiEntertainment/ge-lod-generator) on main and records the revision in the project's lock file. Git needs access to the private repository. An existing local installation works too.
+
+Click **Build mesh tool** to compile the C++17 generator into the project's Library directory, or choose a prebuilt executable. Use Xcode Command Line Tools on macOS, /usr/bin/c++ on Linux, or start Unity with the Visual Studio developer environment on Windows. Material-only levels can skip compilation.
+
+Choose **Configure and generate LODs**. In the GE window, keep the scene root selected, configure one to seven levels, then generate. Retopology requires a readable triangle mesh with UV0. For a shading-only transition, enable **Reuse Previous Mesh** and assign a vertex-color material. Return to the NAMER panel to edit the resulting group.
+
+Existing Unity LOD Groups work directly. Click a transition row to inspect the level, see its triangle count and vertex-color availability, and assign materials to individual slots or the entire level. **Preview in scene** forces that level until you resume automatic switching, select another level, change targets, enter Play Mode or close the window. Material edits affect the assigned renderers, including any shared across groups. Undo restores edits.
+
+Thresholds use screen height percentages. Distance mode converts perspective world units into those same thresholds using group size, scale, vertical field of view and the current quality LOD bias. Set the last threshold to zero to keep the final level visible. Different cameras and quality settings can change the actual switch distance.
+
 ## Status
 
 Phases 1–4 complete — the full conversion pipeline is working end to end:

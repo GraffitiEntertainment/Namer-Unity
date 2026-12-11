@@ -858,6 +858,10 @@ namespace GraffitiEntertainment.Namer.Editor
             DrawAoSection(inspection);
             DrawDecompositionSection(inspection);
             DrawOutputSection();
+            EditorGUILayout.Space();
+            using (new EditorGUI.DisabledScope(_busy))
+                if (GUILayout.Button("Mesh LODs…", GUILayout.Height(24)))
+                    NamerLodWindow.Open();
             EditorGUILayout.EndScrollView();
 
             DrawActionSection(inspection);

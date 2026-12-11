@@ -1431,6 +1431,10 @@ namespace GraffitiEntertainment.Namer.Editor
             DrawStylizationSection(inspection);
             DrawDecompositionSection(inspection);
             DrawOutputSection();
+            EditorGUILayout.Space();
+            using (new EditorGUI.DisabledScope(_busy))
+                if (GUILayout.Button("Mesh LODs…", GUILayout.Height(24)))
+                    NamerLodWindow.Open();
             EditorGUILayout.EndScrollView();
             // Widget rect captured AFTER EndScrollView feeds the visible-band math in DrawAlbedoPreview; rects INSIDE the scroll view are content-space, so the band is expressed in the same coords as the row rect.
             // GetLastRect() returns a degenerate 1x1 rect during Layout events (probe-verified 2026-09-26), so capture only on Repaint; an unconditional capture would hand every Repaint pass the Layout pass's rect and the band math would collapse (preview invisible).
